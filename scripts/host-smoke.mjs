@@ -471,8 +471,44 @@ ${missing ? '' : `- id: dsh-mo-anything
     await css('.mi-stage').focus();
     await page.keyboard.press('Control+z');
     await css('.mi-frame').waitFor({state:'detached'});
-    // DSH also has conversation hotkeys. Exercise the actual event hierarchy.
+    // The real desktop tab must keep the cached image while its producer
+    // is collapsed, then undo the whole fold without issuing another job.
     const stage = css('.mi-stage');
+    await stage.focus();
+    await page.keyboard.press('Escape');
+    await css('.mi-node[data-kind=image] .mi-head strong').click();
+    assert.equal(await page.locator('.mi-node.is-selected').count(),1);
+    await stage.focus();
+    await page.keyboard.press('Control+g');
+    await css('.mi-dialog-flowSettings').waitFor();
+    await css('.mi-dialog-flowSettings .mi-primary').click();
+    await css('.mi-node[data-role=call] [data-port=out][data-kind=image]').waitFor();
+    assert.equal(await page.locator('.mi-wire').count(),2);
+    // Even one embedded paid step must disclose its workflow and model.
+    await css('.mi-toolbar .mi-actions .mi-primary').click();
+    await css('.mi-dialog-run li').waitFor();
+    assert.equal(await page.locator('.mi-dialog-run li').count(),1);
+    assert.match(await css('.mi-dialog-run li').innerText(),/子工作流.*gpt-image-1/);
+    await css('.mi-dialog-run footer button').click();
+    assert.equal(f.calls.length,2);
+    await css('.mi-node[data-role=call] .mi-head strong').dblclick();
+    await css('.mi-node[data-role=start]').waitFor();
+    if(!await page.locator('.mi-library').count()) await css('.mi-toggle-library').click();
+    assert.equal(await page.locator('.mi-library section').count(),3);
+    await css('.mi-library section:last-child header button').click();
+    await css('.mi-menu-addVariable [data-kind=boolean]').click();
+    await css('.mi-node[data-role=varBoolean]').waitFor();
+    await stage.focus();
+    await page.keyboard.press('Control+z');
+    await css('.mi-node[data-role=varBoolean]').waitFor({state:'detached'});
+    await snapshot('host-subflow');
+    await css('.mi-tabs [role=tab]').click();
+    await stage.focus();
+    await page.keyboard.press('Control+z');
+    await css('.mi-node[data-kind=image] img').waitFor();
+    assert.equal(await page.locator('.mi-node').count(),3);
+    assert.equal(f.calls.length,2);
+    // DSH also has conversation hotkeys. Exercise the actual event hierarchy.
     await stage.focus();
     await page.keyboard.press('Control+a');
     await page.keyboard.press('Control+d');

@@ -7,6 +7,53 @@ ${termsRows}
 numberBoolean|数字转布尔|Number to boolean|数値から真偽値|Número a booleano|Nombre en booléen|Zahl in Wahrheitswert|Число в логику|Número em booleano
 booleanNumber|布尔转数字|Boolean to number|真偽値から数値|Booleano a número|Booléen en nombre|Wahrheitswert in Zahl|Логика в число|Booleano em número
 textBoolean|文本转布尔|Text to boolean|テキストから真偽値|Texto a booleano|Texte en booléen|Text in Wahrheitswert|Текст в логику|Texto em booleano
+variables|变量|Variables|変数|Variables|Variables|Variablen|Переменные|Variáveis
+localVariables|局部变量|Local variables|ローカル変数|Variables locales|Variables locales|Lokale Variablen|Локальные переменные|Variáveis locais
+varText|文本变量|Text variable|テキスト変数|Variable de texto|Variable de texte|Textvariable|Текстовая переменная|Variável de texto
+varNumber|数字变量|Number variable|数値変数|Variable numérica|Variable numérique|Zahlenvariable|Числовая переменная|Variável numérica
+varBoolean|布尔变量|Boolean variable|真偽値変数|Variable booleana|Variable booléenne|Boolesche Variable|Логическая переменная|Variável booleana
+varEnum|枚举变量|Enum variable|列挙型変数|Variable de enumeración|Variable énumérée|Aufzählungsvariable|Переменная перечисления|Variável de enumeração
+value|值|Value|値|Valor|Valeur|Wert|Значение|Valor
+directValue|直接赋值|Direct|直接指定|Directo|Directe|Direkt|Прямое|Direto
+conditionalValue|条件赋值|Conditional|条件指定|Condicional|Conditionnelle|Bedingt|По условию|Condicional
+promoteVariable|提升为变量|Promote to variable|変数に昇格|Convertir en variable|Convertir en variable|In Variable umwandeln|Создать переменную|Converter em variável
+readVariable|读取变量|Read variable|変数を取得|Leer variable|Lire la variable|Variable lesen|Читать переменную|Ler variável
+addVariable|新建变量|New variable|変数を作成|Nueva variable|Nouvelle variable|Neue Variable|Новая переменная|Nova variável
+locateVariable|定位变量|Go to definition|定義に移動|Ir a la definición|Accéder à la définition|Zur Definition|К определению|Ir para a definição
+missingVariable|变量已移除，请重新选择|Variable removed. Select a replacement.|変数が削除されました。再選択してください。|Variable eliminada. Elige otra.|Variable supprimée. En choisir une autre.|Variable entfernt. Andere auswählen.|Переменная удалена. Выберите другую.|Variável removida. Selecione outra.
+duplicateVariable|请填写名称，同一范围内不能重名|Enter a unique name in this scope.|同じ範囲内で一意の名前を入力してください。|Asigna un nombre único en este ámbito.|Choisir un nom unique dans cette portée.|Eindeutigen Namen im Bereich eingeben.|Укажите уникальное имя в этой области.|Use um nome único neste escopo.
+lockMode|请先断开条件和假分支的连线|Disconnect the condition and false branch first.|条件と偽の接続を先に外してください。|Desconecta la condición y la rama falsa.|Déconnecter la condition et la branche fausse.|Zuerst Bedingung und Falsch-Zweig trennen.|Сначала отключите условие и ветвь «Ложь».|Desconecte a condição e o ramo falso.
+mainCanvas|主画布|Main canvas|メインキャンバス|Lienzo principal|Canevas principal|Hauptfläche|Основной холст|Tela principal
+subflow|子工作流|Subworkflow|サブワークフロー|Subflujo|Sous-flux|Teilworkflow|Подпроцесс|Subfluxo
+subflows|子工作流|Subworkflows|サブワークフロー|Subflujos|Sous-flux|Teilworkflows|Подпроцессы|Subfluxos
+newFlow|新建子工作流|New subworkflow|サブワークフローを作成|Nuevo subflujo|Nouveau sous-flux|Neuer Teilworkflow|Новый подпроцесс|Novo subfluxo
+foldFlow|折叠为子工作流|Collapse to subworkflow|サブワークフローにまとめる|Agrupar en un subflujo|Regrouper en sous-flux|Als Teilworkflow gruppieren|Свернуть в подпроцесс|Agrupar em subfluxo
+openFlow|打开子工作流|Open subworkflow|サブワークフローを開く|Abrir subflujo|Ouvrir le sous-flux|Teilworkflow öffnen|Открыть подпроцесс|Abrir subfluxo
+callFlow|添加调用节点|Add a call|呼び出しを追加|Añadir llamada|Ajouter un appel|Aufruf hinzufügen|Добавить вызов|Adicionar chamada
+flowSettings|名称与接口|Name and ports|名前とポート|Nombre y puertos|Nom et ports|Name und Anschlüsse|Имя и порты|Nome e portas
+flowName|子工作流名称|Subworkflow name|サブワークフロー名|Nombre del subflujo|Nom du sous-flux|Name des Teilworkflows|Имя подпроцесса|Nome do subfluxo
+portName|端口名称|Port name|ポート名|Nombre del puerto|Nom du port|Anschlussname|Имя порта|Nome da porta
+portType|端口类型|Port type|ポートの型|Tipo de puerto|Type de port|Anschlusstyp|Тип порта|Tipo de porta
+addPort|添加端口|Add port|ポートを追加|Añadir puerto|Ajouter un port|Anschluss hinzufügen|Добавить порт|Adicionar porta
+start|Start|Start|Start|Start|Start|Start|Start|Start
+return|返回|Return|戻り値|Retorno|Retour|Rückgabe|Возврат|Retorno
+flow|子工作流|Subworkflow|サブワークフロー|Subflujo|Sous-flux|Teilworkflow|Подпроцесс|Subfluxo
+library|变量与子工作流|Variables and subworkflows|変数とサブワークフロー|Variables y subflujos|Variables et sous-flux|Variablen und Teilworkflows|Переменные и подпроцессы|Variáveis e subfluxos
+showLibrary|展开侧栏|Show sidebar|サイドバーを開く|Mostrar panel|Afficher le panneau|Seitenleiste öffnen|Развернуть панель|Mostrar painel
+hideLibrary|收起侧栏|Hide sidebar|サイドバーを閉じる|Ocultar panel|Masquer le panneau|Seitenleiste schließen|Свернуть панель|Ocultar painel
+emptyVariables|点 + 新建，或右键端口提升为变量|Use + or right-click a port to create a variable.|＋ またはポートを右クリックして作成|Usa + o haz clic derecho en un puerto.|Utiliser + ou le clic droit sur un port.|Mit + oder Rechtsklick auf einen Anschluss erstellen.|Нажмите + или щёлкните порт правой кнопкой.|Use + ou clique com o botão direito em uma porta.
+emptyFlows|点 + 新建，或选中节点按 Ctrl + G|Use + or select nodes and press Ctrl + G.|＋ またはノードを選択して Ctrl + G|Usa + o selecciona nodos y pulsa Ctrl + G.|Utiliser + ou sélectionner des nœuds et appuyer sur Ctrl + G.|Mit + oder Auswahl und Strg + G erstellen.|Нажмите + или выделите узлы и нажмите Ctrl + G.|Use + ou selecione nós e pressione Ctrl + G.
+selectNodes|请先选择要折叠的节点|Select nodes to collapse first.|まとめるノードを選択してください。|Selecciona los nodos para agrupar.|Sélectionner les nœuds à regrouper.|Zuerst Knoten auswählen.|Сначала выберите узлы.|Selecione os nós primeiro.
+splitSelection|选区折叠后会形成回路，请一并选中中间的节点|Include the intervening nodes to avoid a loop.|ループを避けるため中間ノードも選択してください。|Incluye los nodos intermedios para evitar un ciclo.|Inclure les nœuds intermédiaires pour éviter une boucle.|Zwischenknoten einschließen, um Schleifen zu vermeiden.|Включите промежуточные узлы, чтобы избежать цикла.|Inclua os nós intermediários para evitar um ciclo.
+missingOutput|请连接返回节点的输出值|Connect the missing value to Return.|戻り値を接続してください。|Conecta el valor de retorno.|Connecter la valeur de retour.|Rückgabewert verbinden.|Подключите возвращаемое значение.|Conecte o valor de retorno.
+recursiveFlow|子工作流不能直接或间接调用自身|A subworkflow cannot call itself, even indirectly.|直接または間接的な自己呼び出しはできません。|Un subflujo no puede llamarse a sí mismo.|Un sous-flux ne peut pas s’appeler lui-même.|Ein Teilworkflow darf sich nicht selbst aufrufen.|Подпроцесс не может вызывать сам себя.|Um subfluxo não pode chamar a si mesmo.
+flowLimit|端口数量、嵌套层数或展开后的节点数量超出上限|Too many ports, nested calls or expanded nodes.|ポート数、呼び出し階層または展開後のノード数が上限を超えました。|Demasiados puertos, niveles o nodos.|Trop de ports, de niveaux ou de nœuds.|Zu viele Anschlüsse, Ebenen oder Knoten.|Слишком много портов, уровней или узлов.|Muitas portas, níveis ou nós.
+flowInUse|请先移除引用此子工作流的调用节点|Remove calls to this subworkflow first.|先にこの呼び出しを削除してください。|Elimina antes las llamadas a este subflujo.|Supprimer les appels à ce sous-flux.|Zuerst die Aufrufe entfernen.|Сначала удалите вызовы подпроцесса.|Remova as chamadas a este subfluxo primeiro.
+deleteFlow|删除子工作流|Delete subworkflow|サブワークフローを削除|Eliminar subflujo|Supprimer le sous-flux|Teilworkflow löschen|Удалить подпроцесс|Excluir subfluxo
+deleteFlowHint|删除此子工作流和其中的节点？此操作可撤销。|Delete this subworkflow and its contents? This can be undone.|このサブワークフローと内容を削除しますか？元に戻せます。|¿Eliminar el subflujo y su contenido? Se puede deshacer.|Supprimer le sous-flux et son contenu ? Action annulable.|Teilworkflow und Inhalt löschen? Rückgängig möglich.|Удалить подпроцесс и его содержимое? Можно отменить.|Excluir este subfluxo e seu conteúdo? É possível desfazer.
+lostWires|再次确认后将移除受影响的连线|Confirm again to remove affected wires|もう一度確定すると対象の接続が削除されます|Confirma para quitar los enlaces afectados|Confirmer pour supprimer les liens concernés|Erneut bestätigen, um betroffene Verbindungen zu lösen|Подтвердите удаление затронутых связей|Confirme novamente para remover as ligações afetadas
+flowDefault|默认值|Default value|既定値|Valor predeterminado|Valeur par défaut|Standardwert|Значение по умолчанию|Valor padrão
+flowHint|输入从 Start 引出，输出连到返回节点。修改接口会同步到所有调用处。|Wire inputs from Start and outputs into Return. Port edits update all calls.|入力は Start から、出力は戻り値へ接続します。変更は全呼び出しに反映されます。|Conecta las entradas desde Start y las salidas a Retorno. Los cambios se aplican a todas las llamadas.|Relier les entrées depuis Start et les sorties au retour. Les changements affectent tous les appels.|Eingänge ab Start, Ausgänge an Rückgabe verbinden. Änderungen gelten für alle Aufrufe.|Соедините входы со Start, а выходы с узлом возврата. Изменения касаются всех вызовов.|Conecte as entradas de Start e as saídas ao retorno. As mudanças valem para todas as chamadas.
 conditions|条件选择|Conditions|条件分岐|Condiciones|Conditions|Bedingungen|Условия|Condições
 addOperand|添加输入|Add input|入力を追加|Añadir entrada|Ajouter une entrée|Eingang hinzufügen|Добавить вход|Adicionar entrada
 sum|加法|Add|加算|Sumar|Addition|Addition|Сложение|Somar

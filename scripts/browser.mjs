@@ -3,6 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
 import { fixture, imageModel, blockedModel, assetModel, png } from './fixture.mjs';
+import { checkFlows } from './flows-smoke.mjs';
 import { checkTypes } from './typed-smoke.mjs';
 import { checkAgreement } from './agreement-smoke.mjs';
 import { checkMenu } from './menu-smoke.mjs';
@@ -54,7 +55,8 @@ nav{padding:0 24px;height:46px;flex:none;display:flex;gap:35px;align-items:cente
 <script src="/host.js"></script><script src="/client.js"></script></body></html>`;
 
 const samples = makeSamples();
-const f = await fixture({ samples, serve(req,res) {
+const flowOnly=!!process.env.MI_FLOW_ONLY;
+const f = await fixture({ samples, acknowledged:flowOnly, serve(req,res) {
   const assets = { '/': html, '/host.js': testHost.outputFiles[0].contents, '/client.js': client };
   if (!Object.hasOwn(assets, req.url)) return false;
   res.writeHead(200, { 'Content-Type': req.url === '/' ? 'text/html' : 'text/javascript' }).end(assets[req.url]);
@@ -122,14 +124,15 @@ try {
   const savedSettings = type => page.evaluate(name => window.dispatchEvent(new Event(name)),
     type === 'image' ? 'mo-image-config-saved' : 'mo-anything-media-saved');
   await page.goto(f.origin);
-  await checkAgreement({page,css,btn,shot});
+  if(!flowOnly) await checkAgreement({page,css,btn,shot});
   await css('.mi-welcome').waitFor();
   const frames = await drawSamples(page,samples);
-  await checkMenu({page,css,shot,waitSave});
-  if(!process.env.MI_MENU_ONLY) await checkTypes({page,f,css,shot,point,drag,waitSave});
-  if(!process.env.MI_MENU_ONLY) await checkTools({page,f,samples,css,btn,shot,drag,point,waitSave});
+  if(!process.env.MI_MENU_ONLY) await checkFlows({page,f,css,btn,shot,point,drag,waitSave});
+  if(!flowOnly) await checkMenu({page,css,shot,waitSave});
+  if(!flowOnly && !process.env.MI_MENU_ONLY) await checkTypes({page,f,css,shot,point,drag,waitSave});
+  if(!flowOnly && !process.env.MI_MENU_ONLY) await checkTools({page,f,samples,css,btn,shot,drag,point,waitSave});
   assert.deepEqual(errors,[]);
-  if(!process.env.MI_TOOLS_ONLY && !process.env.MI_MENU_ONLY) await regression();
+  if(!flowOnly && !process.env.MI_TOOLS_ONLY && !process.env.MI_MENU_ONLY) await regression();
   async function regression() {
   const bridge = f.services.get('moAnythingMedia');
   const generate = bridge.generate.bind(bridge);
@@ -267,7 +270,7 @@ try {
   await drag(dragStart,[dragStart[0]+33,dragStart[1]+38]);
   assert.ok(Math.abs((await point(img.locator('.mi-head')))[0] - dragStart[0] - 33) < 2);
   await page.keyboard.press('Control+z');
-  await page.mouse.click(270,127,{ button:'right' });
+  await page.mouse.click(270,(await css('.mi-stage').boundingBox()).y+12,{ button:'right' });
   await css('.mi-menu-add').waitFor();
   await page.keyboard.press('Escape');
   await disconnectText();

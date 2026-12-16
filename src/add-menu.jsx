@@ -138,14 +138,15 @@ export function AddMenu({ui,menu}) {
     e.stopPropagation();
   }
   function item(row) {
-    const label = t(row.key);
+    const label = row.variable ? t(row.global?'variables':'readVariable')+' · '+row.name : t(row.key);
     const disabled = row.run ? row.disabled : editor.locked;
-    return <button key={row.key} type="button" className="mi-menu-row" role="menuitem" title={label}
+    return <button key={row.variable||row.key} type="button" className="mi-menu-row" role="menuitem" title={label}
       data-kind={row.kind} data-node-role={row.role} disabled={disabled}
       onPointerEnter={e=>child.current?.contains(e.currentTarget) ? stopHover() : hover(e,null)}
       onClick={()=>{
         ui.closeMenu();
         if (row.run) row.run();
+        else if(row.variable) ui.readVariable(row.variable,at,pin);
         else ui.create(row.kind,row.role,at,pin);
       }}>
       {row.symbol ? <i className="mi-op-symbol" aria-hidden="true">{row.symbol}</i> : <Icon name={row.icon} size={16}/>}

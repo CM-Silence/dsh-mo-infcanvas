@@ -25,7 +25,7 @@ export async function checkMenu({page,css,shot,waitSave}) {
   await css('.mi-welcome').waitFor();
   await open(163,180);
   assert.deepEqual(await root.locator('[data-category]').evaluateAll(all=>all.map(x=>x.dataset.category)),
-    ['nodes','sources','processors','dataTools','math','numberCompare','logic','conditions','localMedia']);
+    ['nodes','sources','processors','dataTools','math','numberCompare','logic','conditions','variables','localMedia']);
   assert.equal(await root.locator('[data-node-role]').count(),0);
   const origin = await search.boundingBox();
   await category('processors').hover();

@@ -21,7 +21,7 @@ function matches(n,side,kind,port=kind,count=0) {
 
 test('the menu categories expose every node once and remain searchable in all languages',()=>{
   const groups=nodeGroups({});
-  assert.deepEqual(groups.map(g=>g.key),['nodes','sources','processors','dataTools','math','numberCompare','logic','conditions','localMedia']);
+  assert.deepEqual(groups.map(g=>g.key),['nodes','sources','processors','dataTools','math','numberCompare','logic','conditions','variables','localMedia']);
   const rows=groups.flatMap(g=>g.rows);
   assert.deepEqual(rows.map(item=>item.key).sort(),[
     ...MEDIA.map(k=>k+'Node'),...TYPES.map(k=>k+'Source'),'join','format',...roles

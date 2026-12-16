@@ -1,0 +1,105 @@
+.mi-root [data-kind=flow] { --type:var(--primary) }
+.mi-root .mi-tabs {
+  flex:none; display:flex; align-items:center; height:36px; padding:0 12px; gap:5px;
+  background:var(--base); border-bottom:1px solid var(--line); color:var(--muted)
+}
+.mi-root .mi-tabs .mi-btn { height:25px; font-size:11.5px }
+.mi-root .mi-tabs .mi-square { width:25px }
+.mi-root .mi-tab-list { display:flex; height:100%; overflow:auto hidden; scrollbar-width:thin; position:relative; gap:2px }
+.mi-root .mi-tab { display:flex; flex:none; align-items:center; max-width:184px; position:relative; border-radius:7px 7px 0 0 }
+.mi-root .mi-tab [role=tab] { display:flex; align-items:center; gap:7px; font-size:12px; font-weight:500; padding:0 11px; height:100% }
+.mi-root .mi-tab [role=tab] span, .mi-root .mi-library :is(strong,span,small),.mi-root .mi-reader strong,
+.mi-root .mi-flow-field output { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.mi-root .mi-tab:not(:first-child) [role=tab] { padding-right:2px }
+.mi-root .mi-tab .mi-square { width:20px; height:20px; margin:0 5px 0 4px; color:var(--light) }
+.mi-root .mi-tab.is-active { color:var(--primary) }
+.mi-root .mi-tab.is-active::after { content:''; position:absolute; bottom:0; height:2px; background:currentColor; inset-inline:6px; border-radius:2px }
+.mi-root .mi-tab:hover { background:var(--inside) }
+.mi-root .mi-toggle-library { margin-left:auto; gap:7px; padding:0 8px }
+.mi-root .mi-toggle-library[aria-expanded=true] { background:var(--press); color:var(--primary) }
+.mi-root .mi-library {
+  --section-size:min(154px,calc((100cqh - 146px) / 2)); width:222px; right:14px; top:14px;
+  overflow:hidden; background:color-mix(in srgb,var(--card) 96%,transparent); backdrop-filter:blur(14px);
+}
+.mi-root .mi-library[data-sections="3"] { --section-size:min(154px,calc((100cqh - 146px) / 3)) }
+.mi-root .mi-library section { height:var(--section-size); display:flex; flex-direction:column; min-height:0 }
+.mi-root .mi-library section + section { border-top:1px solid var(--edge) }
+.mi-root .mi-library header,.mi-root .mi-port-list-head { display:flex; align-items:center; gap:7px; flex:none; height:35px; padding:0 8px 0 12px; font-size:12px }
+.mi-root .mi-library header strong { font-weight:600 }
+.mi-root .mi-library header>.mi-icon,.mi-root .mi-library small,.mi-root .mi-port-list-head small { color:var(--light); font-weight:400; font-size:11px }
+.mi-root .mi-library .mi-square { width:23px; height:23px }
+.mi-root .mi-library header .mi-square,.mi-root .mi-port-list-head .mi-btn { margin-left:auto; color:var(--primary) }
+.mi-root .mi-library-list { overflow:auto; flex:1; min-height:0; padding:0 6px 6px; overscroll-behavior:contain; scrollbar-width:thin }
+.mi-root .mi-library-list p { margin:3px 7px; font-size:11.5px; line-height:1.65; color:var(--light) }
+.mi-root .mi-library-item { height:30px; border-radius:6px; display:flex; gap:3px; align-items:center; padding:0 2px 0 7px }
+.mi-root .mi-library-item:hover { background:var(--surface) }
+.mi-root .mi-library-item.is-active { background:var(--press) }
+.mi-root .mi-library-item>button:first-child { flex:1; display:flex; align-items:center; gap:7px; min-width:0; text-align:left; height:100%; font-size:12px }
+.mi-root .mi-library-item[draggable=true]>button:first-child { cursor:grab }
+.mi-root .mi-library-item>button:first-child .mi-icon { color:var(--type) }
+.mi-root .mi-library-item i { color:var(--type); width:8px; height:8px; border-radius:50%; background:currentColor; flex:none }
+.mi-root .mi-library-item small { max-width:39%; margin-left:auto; text-align:right; color:var(--type) }
+.mi-root .mi-library-item>.mi-btn { color:var(--light) }
+.mi-root .mi-library-item:hover>.mi-btn:not(:disabled) { color:var(--ink) }
+@container (height < 470px) {
+  .mi-root .mi-library { top:8px; --section-size:calc((100cqh - 62px) / 2) }
+  .mi-root .mi-library[data-sections="3"] { --section-size:calc((100cqh - 62px) / 3) }
+  .mi-root .mi-library header { height:29px }
+}
+@container (width < 740px) {
+  .mi-root .mi-tabs { padding-inline:7px; gap:3px }
+  .mi-root .mi-toggle-library { font-size:0!important; gap:0; padding-inline:6px }
+  .mi-root .mi-library { width:194px; right:8px }
+}
+.mi-root :is(.mi-flow,.mi-variable) .mi-head strong { margin-right:auto }
+.mi-root :is(.mi-flow,.mi-variable) .mi-head .mi-square { width:22px; height:23px; color:var(--light) }
+.mi-root .mi-variable .mi-var-mode { height:31px; padding:3px; background:var(--inside); border-radius:8px; display:flex; gap:3px }
+.mi-root .mi-variable .mi-var-mode button { flex:1; color:var(--muted); font-size:11.5px; font-weight:500; border-radius:6px; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+.mi-root .mi-var-mode button[aria-pressed=true] { color:var(--type); background:color-mix(in srgb,var(--type) 14%,var(--card)) }
+.mi-root .mi-variable .mi-var-mode button:hover:not(:disabled) { color:var(--type) }
+.mi-root .mi-variable .mi-tool-footer .mi-btn { color:var(--muted) }
+.mi-root :is(.mi-variable,.mi-flow) .mi-issue { height:28px; font-size:11.5px; line-height:14px; overflow:hidden }
+.mi-root .mi-reader { display:flex; align-items:center; gap:5px; padding:0 14px 0 8px; cursor:grab; border-radius:15px; font-size:12px;
+  background:linear-gradient(100deg,color-mix(in srgb,var(--type) 8%,var(--card)),var(--card) 75%) }
+.mi-root .mi-reader>.mi-square { width:23px; height:23px; color:var(--type) }
+.mi-root .mi-reader>strong { font-weight:500; flex:1; cursor:grab }
+.mi-root .mi-reader>select { position:absolute; inset:6px 64px 6px auto; width:26px; opacity:0; z-index:1 }
+.mi-root .mi-reader>select:focus-visible+.mi-icon { color:var(--primary) }
+.mi-root .mi-reader>.mi-icon { color:var(--light) }
+.mi-root .mi-reader .mi-scalar-result { text-align:right; width:51px; flex:none }
+.mi-root .mi-reader.is-broken { border-color:var(--danger) }
+.mi-root .mi-reader.is-broken .mi-scalar-result { color:var(--danger) }
+.mi-root .mi-flow .mi-flow-field { position:absolute; left:14px; right:14px; height:30px; font-size:12px }
+.mi-root .mi-flow .mi-flow-field>span { width:40%; flex:none; color:var(--type); font-weight:500 }
+.mi-root .mi-flow[data-role=return] .mi-flow-field>span,.mi-root .mi-flow .mi-flow-field.is-output>span { width:auto; max-width:62% }
+.mi-root .mi-flow .mi-flow-field>output { color:var(--muted); flex:1; text-align:right; font-size:11.5px }
+.mi-root .mi-flow .mi-flow-field.is-output { flex-direction:row-reverse; text-align:right }
+.mi-root .mi-flow .mi-flow-field.is-output output { text-align:left; color:var(--type); font-weight:600 }
+.mi-root .mi-flow .mi-flow-field:not(.is-output) + .mi-pin + .mi-flow-field.is-output::before {
+  content:''; position:absolute; inset:-6px 0 auto; height:1px; background:var(--line)
+}
+.mi-root .mi-flow .mi-head small { margin:0; font-family:inherit; flex:none }
+.mi-root .mi-flow .mi-flow-field .mi-btn { color:var(--type); height:24px; font-size:11px; padding:0 4px }
+.mi-root .mi-flow .mi-issue { position:absolute; bottom:10px; left:14px; right:14px }
+.mi-root .mi-empty-ports { position:absolute; top:47px; left:11px; right:11px; background:var(--inside) }
+.mi-root dialog.mi-dialog-flowSettings { width:min(610px,calc(100vw - 26px)) }
+.mi-root .mi-flow-settings>label { display:flex; gap:12px; align-items:center; font-size:12px; color:var(--muted) }
+.mi-root .mi-flow-settings>label>input { flex:1; width:auto; margin:0; color:var(--ink) }
+.mi-root .mi-flow-settings .mi-detail { margin-top:8px }
+.mi-root .mi-port-list { margin:15px 0; padding:6px 10px 9px; background:var(--inside); border-radius:11px; border:1px solid var(--line) }
+.mi-root .mi-port-list-head { padding:0; height:29px }
+.mi-root .mi-port-list-head .mi-btn { padding:0 6px; height:24px; font-size:11.5px }
+.mi-root .mi-port-setting { margin-top:6px; border-left:3px solid var(--type); padding-left:8px }
+.mi-root .mi-port-data { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,.86fr) minmax(0,1fr) 23px 23px 23px; align-items:center; gap:5px }
+.mi-root .mi-port-data .mi-btn { height:23px; width:23px; color:var(--light) }
+.mi-root .mi-port-data .mi-btn:not(:last-child) svg { transform:rotate(90deg) }
+.mi-root .mi-port-setting :is(select,input:not([type=checkbox])) {
+  background:var(--card); color:var(--ink); border:1px solid var(--edge); border-radius:6px; padding:0 7px; min-width:0;
+  margin:0; width:100%; height:29px; font-size:12px; text-overflow:ellipsis;
+}
+.mi-root .mi-port-setting>select { margin-top:5px }
+.mi-root .mi-port-setting :is(select,input):focus { border-color:var(--primary) }
+.mi-root .mi-flow-settings footer .mi-btn:first-child { margin-right:auto; color:var(--danger) }
+.mi-root .mi-dialog .mi-problem { font-size:12px; padding-top:7px }
+
+.mi-root .mi-stage.mi-linking ~ .mi-library { pointer-events:none; opacity:.12 }

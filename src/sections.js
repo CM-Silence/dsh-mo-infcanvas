@@ -1,4 +1,5 @@
 import { descendants, inspect, uid, readBoard } from '../lib/graph.js';
+import { nameCopies } from '../lib/variables.js';
 import { expansionLimit, executes } from '../lib/tools.js';
 import { FRAME_MAX, FRAME_MIN, tints } from '../lib/frames.js';
 import { arrange, bounds, heightOf, widthOf } from './layout.js';
@@ -70,7 +71,7 @@ export function tidyBoard(board,index,catalog) {
   function place(id,x,y){
     const direct=board.nodes.filter(n=>owners.get(n.id)===id);
     const ids=new Set(direct.map(n=>n.id));
-    const subset={nodes:direct,edges:board.edges.filter(e=>ids.has(e.from)&&ids.has(e.to))};
+    const subset={...board,nodes:direct,edges:board.edges.filter(e=>ids.has(e.from)&&ids.has(e.to))};
     let width=0, height=0;
     if(direct.length){
       const local=arrange(subset,inspect(subset,catalog));
@@ -96,6 +97,7 @@ export function duplicateFragment(fragment,dx,dy,reset=false) {
   const ids=new Map(fragment.nodes.map(n=>[n.id,uid()]));
   return {
     nodes:fragment.nodes.map(n=>({...n,id:ids.get(n.id),x:n.x+dx,y:n.y+dy,
+      ...(n.role==='call' && {cache:reset?[]:n.cache.map(c=>({...c,dirty:true}))}),
       ...(executes(n) && {dirty:true,...(reset && {results:[]})})})),
     edges:fragment.edges.map(e=>({...e,id:uid(),from:ids.get(e.from)??e.from,to:ids.get(e.to)})),
     frames:(fragment.frames||[]).map(f=>({...f,id:uid(),x:f.x+dx,y:f.y+dy}))
@@ -103,6 +105,7 @@ export function duplicateFragment(fragment,dx,dy,reset=false) {
 }
 
 export function append(board,fragment) {
+  fragment=nameCopies(board.nodes,fragment);
   return readBoard({...board,nodes:[...board.nodes,...fragment.nodes],edges:[...board.edges,...fragment.edges],
     frames:[...(board.frames||[]),...(fragment.frames||[])]});
 }
@@ -117,7 +120,7 @@ export function expandRows(board,index,node,items,catalog) {
   const edges=board.edges.filter(e=>branch.has(e.to) && e.to!==node.id);
   const original=bounds([...board.nodes,...board.frames||[]],index);
   const additions={nodes:[],edges:[],frames:[]};
-  const sub={nodes,edges:edges.filter(e=>branch.has(e.from))};
+  const sub={...board,nodes,edges:edges.filter(e=>branch.has(e.from))};
   const arranged=arrange(sub,inspect(sub,catalog));
   const x=original.x+original.width+132;
   let y=original.y;

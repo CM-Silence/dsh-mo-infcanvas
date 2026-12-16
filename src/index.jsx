@@ -5,6 +5,7 @@ import { AgreementGate } from './agreement.jsx';
 import termsStyle from './agreement.css';
 import { messages } from './locale.js';
 import style from './style.css';
+import flowsStyle from './flows.css';
 import toolsStyle from './tools.css';
 import assistantStyle from './assistant.css';
 import { installTranscript } from './assistant.jsx';
@@ -43,7 +44,7 @@ export function apply(ctx) {
   ctx.effect(() => {
     const tag = document.createElement('style');
     tag.dataset.plugin = 'dsh-mo-infcanvas';
-    tag.textContent = style + '\n' + toolsStyle + '\n' + assistantStyle + '\n' + termsStyle;
+    tag.textContent = style + '\n' + toolsStyle + '\n' + flowsStyle + '\n' + assistantStyle + '\n' + termsStyle;
     document.head.appendChild(tag);
     return () => {
       tag.remove();
@@ -62,7 +63,7 @@ export function apply(ctx) {
         editors.set(canvasSession, current);
         for (const [id, other] of editors) {
           if (editors.size <= 12) break;
-          if (id !== canvasSession && !other.listeners.size && !other.task && other.saved === other.board) editors.delete(id);
+          if (id !== canvasSession && !other.listeners.size && !other.task && other.saved === other.project) editors.delete(id);
         }
       }
       return current;

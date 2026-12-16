@@ -1,3 +1,4 @@
+import { incomingSource } from '../lib/flows.js';
 import { output } from '../lib/graph.js';
 import { toolValue } from '../lib/fields.js';
 import { specFor } from '../lib/tools.js';
@@ -128,7 +129,7 @@ export function toWave(buffer,params) {
 
 export function mediaInputs(index,node) {
   const kind=specFor(node)?.media;
-  return index.incoming.get(node.id).filter(e=>e.kind===kind).map(e=>output(index.nodes.get(e.from)));
+  return index.incoming.get(node.id).filter(e=>e.kind===kind).map(e=>output(incomingSource(index,e)));
 }
 
 async function processMedia(editor,node,signal) {

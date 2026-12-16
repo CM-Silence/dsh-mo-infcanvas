@@ -1,4 +1,6 @@
 import React from 'react';
+import { flowNode, portFor } from '../lib/flows.js';
+import { FlowCard, Reader } from './flow-cards.jsx';
 import { specFor } from '../lib/tools.js';
 import { OperandButtons, ToolCard } from './tool-card.jsx';
 import { Checkbox } from './checkbox.jsx';
@@ -7,7 +9,8 @@ import { combining, fieldPatch, fieldValue, MAX_PARTS, parseField, partKey, text
 import { Icon, Button } from './icons.jsx';
 import { COMPACT_HEIGHT, layoutOf, PIN_Y, widthOf } from './layout.js';
 
-export const labelOf = (node, t) => node.title || t(combining(node) || specFor(node) ? node.role : node.kind + (generating(node) ? 'Node' : 'Source'));
+export const labelOf = (node, t) => node.title || t(flowNode(node) ? node.role==='call'?'subflow':node.role :
+  combining(node) || specFor(node) ? node.role : node.kind + (generating(node) ? 'Node' : 'Source'));
 export function pinData(element) {
   const port = element?.closest?.('[data-port]');
   if (port) return { id: port.dataset.node, side: port.dataset.port, kind: port.dataset.kind, port: port.dataset.field };
@@ -20,15 +23,16 @@ function Pin({ ui, node, kind, side, port = kind, y = PIN_Y }) {
   const active = link?.pin;
   const related = active && active.side !== side && active.id !== node.id &&
     !connectionIssue(editor.graph,editor.catalog,side==='in'?active.id:node.id,side==='in'?node.id:active.id,
-      side==='in'?kind:active.kind,side==='in'?port:active.port,true);
+      side==='in'?kind:active.kind,side==='in'?port:active.port,true,side==='in' ? (flowNode(editor.getNode(active.id))?active.port:undefined) : (flowNode(node)?port:undefined));
   const edges = editor.edgesFor({id:node.id,side,port,kind});
   const broken = edges.some(e => editor.graph.invalid.has(e.id));
   const connected = edges.some(e => !editor.graph.invalid.has(e.id));
   const spec=specFor(node);
-  const compact = spec?.auto || spec?.symbol || spec?.conditional || side === 'in' && SCALARS.includes(kind);
+  const compact = flowNode(node) || spec?.reader || spec?.variable || spec?.auto || spec?.symbol || spec?.conditional || side === 'in' && SCALARS.includes(kind);
   const field = spec?.inputs.find(f=>f.key===port);
   const option=editor.graph.fields.get(node.id)?.find(f=>f.port===port);
-  const type = side==='out' || spec?.auto ? t(kind) : field ? t(field.label)+(field.letter?' '+field.letter:'') : option ? fieldLabel(option,ui) : compact ?
+  const slot=portFor(node,side,port,editor.graph.flows);
+  const type = slot ? slot.name+' · '+t(kind) : side==='out' || spec?.auto ? t(kind) : field ? t(field.label)+(field.letter?' '+field.letter:'') : option ? fieldLabel(option,ui) : compact ?
     port==='text' ? t('prompt') : port.replace(/^(part|option):/,'') : t(kind);
   const hint = !enabled ? t(port === 'text' && fixed(presetOf(editor.catalog,node)) ? 'fixedPreset' : 'unsupported') : input
     ? compact ? t(kind) : [!input.local && t('urlOnly'), (input.exact ? t('required') : t('limit')) + ' ' + input.max].filter(Boolean).join(' · ')
@@ -320,6 +324,16 @@ function Generator({ ui, node, layout }) {
 export function Card({ ui, node, selected, moving, number }) {
   const { t, editor } = ui;
   const spec=specFor(node);
+  if(flowNode(node)) return <FlowCard {...{ui,node,selected,moving,Pin}}/>;
+  if(spec?.reader) {
+    const problem=editor.graph.issues.get(node.id);
+    return <article className={'mi-node mi-reader'+(selected?' is-selected':'')+(problem?' is-broken':'')}
+      data-id={node.id} data-kind={node.kind} data-role={node.role} aria-label={t('readVariable')+' · '+node.title}
+      aria-selected={selected} title={problem?t(problem):node.title}
+      style={{width:widthOf(node),height:40,transform:'translate('+node.x+'px,'+node.y+'px)'}}>
+      <Reader ui={ui} node={node} Pin={Pin}/>
+    </article>;
+  }
   if(spec?.auto) {
     const input=spec.inputs[0];
     const issue=editor.graph.issues.get(node.id);
@@ -337,14 +351,15 @@ export function Card({ ui, node, selected, moving, number }) {
   const layout = layoutOf(node,editor.graph);
   const progress = editor.state.progress;
   const active = progress?.order[progress.step] === node.id;
-  return <article className={'mi-node' + (operation?' mi-operation':spec?.conditional?' mi-condition':'') + (selected ? ' is-selected' : '') + (moving ? ' is-moving' : '') + (active ? ' is-running' : '')}
+  return <article className={'mi-node' + (operation?' mi-operation':spec?.variable?' mi-condition mi-variable':spec?.conditional?' mi-condition':'') + (selected ? ' is-selected' : '') + (moving ? ' is-moving' : '') + (active ? ' is-running' : '')}
     data-id={node.id} data-kind={node.kind} data-role={node.role} aria-label={title} aria-selected={selected}
     style={{ width: widthOf(node), transform: 'translate(' + node.x + 'px,' + node.y + 'px)' }}>
     <header className="mi-head" onDoubleClick={e => { e.stopPropagation(); if (!editor.locked && !e.target.closest('button')) ui.dialog('rename', node.id); }}>
       {operation ? <i className="mi-op-symbol" aria-hidden="true">{operation}</i> :
-        <i className="mi-chip"><Icon name={combining(node) || spec ? node.role : node.kind}/></i>}
+        <i className="mi-chip"><Icon name={spec?.variable?'variable':combining(node) || spec ? node.role : node.kind}/></i>}
       <strong title={title}>{title}</strong>
-      {operation ? <OperandButtons ui={ui} node={node} spec={spec}/> : <small>{String(number).padStart(2, '0')}</small>}
+      {operation ? <OperandButtons ui={ui} node={node} spec={spec}/> : spec?.variable ?
+        <Button icon="edit" label={t('rename')} size={13} disabled={editor.locked} onClick={()=>ui.rename(node.id)}/> : <small>{String(number).padStart(2, '0')}</small>}
       <Button className="mi-more" icon="more" label={t('more')} onClick={e => ui.openMenu('node', e.currentTarget, node.id)}/>
     </header>
     <div className="mi-content" style={{ paddingTop: layout.top ?? PIN_Y + 16 }}>

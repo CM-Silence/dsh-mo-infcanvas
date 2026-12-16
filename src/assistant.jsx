@@ -1,6 +1,8 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './icons.jsx';
+import { portFor } from '../lib/flows.js';
+import { reference } from '../lib/variables.js';
 import { labelOf } from './cards.jsx';
 
 // A Session owns a single live Lexical editor. Keep it in its original seat
@@ -67,17 +69,25 @@ export function installTranscript(ctx) {
 }
 
 function WorkflowPreview({ editor, draft, t, onAccept, onDismiss, busy }) {
-  const names = new Map([...editor.board.nodes, ...draft.nodes].map(n => [n.id,labelOf(n,t)]));
+  const nodes=new Map([...editor.project.nodes,...draft.nodes].map(n=>[n.id,n]));
+  const flows=editor.graph.flows;
+  const label=n=>flows.get(n?.flowId)?.title || (n && labelOf(n,t));
+  const link=e=>{
+    const source=nodes.get(e.from),target=nodes.get(e.to);
+    const output=portFor(source,'out',e.out,flows);
+    const input=portFor(target,'in',e.port,flows);
+    return [label(source),output?.name].filter(Boolean).join(' · ')+' → '+(reference(e)?t('readVariable'):input?.name || e.port);
+  };
   return <section className="mi-plan" aria-label={t('proposal')}>
     <details>
       <summary title={t('preview')}>{draft.title || t('proposal')} · {draft.nodes.length} <Icon name="grid" size={13}/> {draft.edges.length} <Icon name="link" size={13}/></summary>
       <ol>
         {draft.nodes.map(n => <li key={n.id}>
-          <strong>{names.get(n.id)}</strong>{n.model && ' · ' + n.model}
+          <strong>{label(n)}</strong>{n.model && ' · ' + n.model}
           {n.prompt && <p>{n.prompt}</p>}
-          {n.params && <p>{Object.values(n.params).filter(Boolean).join(' · ').slice(0,240)}</p>}
+          {n.params && <p>{(n.conditional===false?[n.params.a]:Object.values(n.params)).filter(Boolean).join(' · ').slice(0,240)}</p>}
           {n.parts && <p>{n.parts.filter(Boolean).join(n.separator)}</p>}
-          {draft.edges.filter(e => e.to === n.id).map(e => <small key={e.id}>{names.get(e.from)} → {e.port}</small>)}
+          {draft.edges.filter(e => e.to === n.id).map(e => <small key={e.id}>{link(e)}</small>)}
         </li>)}
       </ol>
     </details>

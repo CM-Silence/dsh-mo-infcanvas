@@ -6,7 +6,10 @@ import { tints } from '../lib/frames.js';
 import { makeRecipe } from './recipes.js';
 import { Frame } from './frame.jsx';
 import { portOf, toolValue } from '../lib/fields.js';
-import { Card } from './cards.jsx';
+import { boundary, flowNode, isCall } from '../lib/flows.js';
+import { isReader, isVariable, reference, variableRole } from '../lib/variables.js';
+import { Library, Tabs } from './flow-library.jsx';
+import { Card, fieldLabel } from './cards.jsx';
 import { Brand, Button, Icon, WelcomeArt } from './icons.jsx';
 import { Menu, Dialog } from './overlays.jsx';
 import { Assistant } from './assistant.jsx';
@@ -16,13 +19,14 @@ import { bounds, center, curve, fit, gridStyle, heightOf, socketPoint, stepZoom,
 
 function Edges({ ui }) {
   const { editor, link, t } = ui;
-  const { board, wire } = editor.state;
+  const { wire } = editor.state;
+  const board=editor.board;
   const { nodes, invalid } = editor.graph;
   const pin = link?.pin;
   const origin = pin && nodes.has(pin.id) && socketPoint(nodes.get(pin.id), pin.side, pin.port,editor.graph);
   return <svg className="mi-wires" width="1" height="1" overflow="visible">
-    {board.edges.map(e => {
-      const a = socketPoint(nodes.get(e.from), 'out', e.kind,editor.graph);
+    {board.edges.filter(e=>!reference(e)).map(e => {
+      const a = socketPoint(nodes.get(e.from), 'out', e.out || e.kind,editor.graph);
       const b = socketPoint(nodes.get(e.to), 'in', portOf(e),editor.graph);
       const {x,y,path:d}=wireRoute(a,b,board.nodes,editor.graph);
       const error = invalid.get(e.id);
@@ -75,7 +79,7 @@ function MiniMap({ ui, size }) {
 function Toolbar({ ui, tool, setTool, expanded }) {
   const { editor, t, generators } = ui;
   const { saving, progress, selected } = editor.state;
-  const runKey = editor.state.frame ? 'runFrame' : selected.some(id=>generators.includes(id)) ? 'runSelected' : 'runAll';
+  const runKey = editor.state.frame ? 'runFrame' : generators.some(id=>selected.includes(editor.owner(id))) ? 'runSelected' : 'runAll';
   return <div className="mi-toolbar" role="toolbar" aria-label={t('toolbar')}>
     <div className="mi-group">
       <Brand dark={ui.dark}/>
@@ -119,10 +123,19 @@ function Palette({ ui }) {
 const GRID_KEY = 'dsh-mo-infcanvas.grid';
 export function Workspace({ editor, t, dark, host, attach }) {
   const state = React.useSyncExternalStore(editor.subscribe, editor.snapshot);
-  const { board, selected, gate, toast } = state;
+  const { selected, gate, toast } = state;
+  const board=editor.board;
+  const dragItem=React.useRef(null);
+  const [libraryChoice,setLibrary]=React.useState(()=>{
+    try {
+      const v=localStorage.getItem('mi-library');
+      return v===null?null:v==='open';
+    } catch {return null;}
+  });
   const { nodes, view } = board;
   const root = React.useRef(null), stage = React.useRef(null);
   const [size,setSize] = React.useState({ width: 900, height: 560 });
+  const library=libraryChoice ?? (size.width>=1060 && size.height>=525);
   const [modal,setModal] = React.useState(null);
   const [editingFrame,editFrame] = React.useState(null);
   const [menu,setMenu] = React.useState(null);
@@ -135,26 +148,93 @@ export function Workspace({ editor, t, dark, host, attach }) {
   const appendFile=React.useRef(false);
   const pick = React.useRef(null), files = React.useRef(null), workflow = React.useRef(null);
   const rect = () => stage.current?.getBoundingClientRect() || size;
+  const usable=()=>{
+    const r=rect();
+    return {width:r.width-(library && r.width>=760 ? 240 : 0),height:r.height};
+  };
   const focus = () => stage.current?.focus({ preventScroll: true });
   const closeMenu = () => { if (menu) { setMenu(null); focus(); } };
   const dialog = (kind, id, extra = {}) => {
-    if (kind === 'clear') extra = { message: 'clearHint', confirm: () => { editor.change(emptyBoard()); editor.select([]); } };
+    if (kind === 'clear') extra = { message: 'clearHint', confirm: () => { if(editor.scope) editor.change({...board,nodes:board.nodes.filter(boundary),edges:[],frames:[]});
+      else editor.change({...emptyBoard(),flows:editor.project.flows});
+      editor.select([]); } };
     setModal({ kind, id, ...extra });
   };
   const createSpot = () => {
-    const at = world(center(rect()), editor.board.view);
+    const at = world(center(usable()), editor.board.view);
     return { x: at.x - WIDTH/2, y: at.y - 140 };
   };
   const generators=React.useMemo(()=>{
     if(state.frame) return editor.targets(editor.selection().nodes);
     const scoped=selected.some(id=>{
       const n=editor.getNode(id);
-      return executes(n) || n?.role==='branch' || editor.graph.pending.has(id);
+      return executes(n) || isCall(n) || n?.role==='branch' || editor.graph.pending.has(id);
     });
     return scoped ? editor.selectedTargets() : editor.targets();
   },[editor.graph,board.frames,state.frame,selected]);
   const ui = {
     t, dark, language:t('language'), editor, dialog, closeMenu, generators, editingFrame, editFrame, focus,
+    dragItem,library,
+    toggleLibrary() {
+      setLibrary(!library);
+      try {localStorage.setItem('mi-library',library?'closed':'open');} catch { /* Optional. */ }
+    },
+    openFlow(id,close) {
+      gestures.cancel();setMenu(null);editFrame(null);
+      editor.switchTab(id,close);
+      focus();
+    },
+    newFlow() {
+      const flow=editor.newFlow(usable(),t);
+      if(flow) dialog('flowSettings',flow.id);
+    },
+    fold() {
+      const flow=editor.newFlow(usable(),t,true);
+      if(flow) dialog('flowSettings',flow.id);
+    },
+    reveal(node) {
+      if(!node) return;
+      const {width,height}=usable(),view=editor.board.view;
+      const shift=(start,extent,low,high)=>Math.max(low-start,Math.min(0,high-start-extent));
+      const dx=shift(view.x+node.x*view.z,widthOf(node)*view.z,70,width-26);
+      const dy=shift(view.y+node.y*view.z,heightOf(node,editor.graph)*view.z,18,height-52);
+      if(dx || dy) editor.view({...view,x:view.x+dx,y:view.y+dy});
+      setTool('select');focus();
+    },
+    callFlow(id,at=createSpot()) {
+      ui.reveal(editor.addCall(id,at));
+    },
+    rename(id) {
+      const node=editor.getNode(id);
+      if(flowNode(node)) return dialog('flowSettings',node.flowId || editor.scope);
+      if(isReader(node)) {
+        const variable=editor.variableOf(node);
+        if(!variable) return editor.notify('missingVariable',{error:true});
+        if(node.globalId) ui.openFlow('');
+        id=variable.id;
+      }
+      dialog('rename',id);
+    },
+    locate(key) {
+      if(key.startsWith('@')) {ui.openFlow('');key=key.slice(1);}
+      editor.select([key]);
+      ui.fit(true);
+      focus();
+    },
+    atPin(pin,offset) {
+      const node=editor.getNode(pin.id);
+      const p=socketPoint(node,pin.side,pin.port,editor.graph);
+      return {x:p.x+(pin.side==='in'?-WIDTH-82:82),y:p.y-offset};
+    },
+    promote(pin) { ui.create(pin.kind,variableRole[pin.kind],ui.atPin(pin,88),pin); },
+    readVariable(id,at,pin) {
+      if(!at) {
+        if(pin) at=ui.atPin(pin,20);
+        else { at=createSpot();at.x+=42;at.y+=120; }
+      }
+      if(pin?.side==='in') at={...at,x:at.x+WIDTH-214};
+      ui.reveal(editor.addReader(id,at,pin));
+    },
     openMenu(kind, anchor, id, pin) {
       const r = root.current.getBoundingClientRect();
       const a = anchor.getBoundingClientRect?.();
@@ -177,7 +257,14 @@ export function Workspace({ editor, t, dark, host, attach }) {
         if(pin?.side==='in') at={...at,x:at.x+WIDTH-width};
         else if(!pin) at={...at,x:at.x+(WIDTH-width)/2};
       }
-      if (editor.add(kind, role, at, pin)) { setTool('select'); focus(); }
+      const values={};
+      if(isVariable({role})) {
+        const field=pin?.side==='in' && editor.graph.fields.get(pin.id)?.find(f=>f.port===pin.port);
+        values.title=field?fieldLabel(field,ui):t(role);
+      }
+      const created=editor.add(kind,role,at,pin,values);
+      if(isVariable(created)) ui.reveal(created);
+      else if(created) {setTool('select');focus();}
     },
     comment(at) {
       if(editor.locked) return;
@@ -218,7 +305,7 @@ export function Workspace({ editor, t, dark, host, attach }) {
       const order = editor.check(ids);
       if (!order.length) { if (editor.state.error) ui.fit(true); return; }
       const paid=order.filter(id=>specFor(editor.getNode(id))?.run!=='local');
-      if (paid.length && (group || order.length > 1 || !ids.includes(paid[0]) || editor.getNode(paid[0])?.role==='writeText'))
+      if (paid.length && (group || order.length > 1 || editor.owner(paid[0])!==paid[0] || !ids.includes(paid[0]) || editor.getNode(paid[0])?.role==='writeText'))
         dialog('run', null, { message: 'runCount', items: paid, confirm: () => editor.run(ids) });
       else editor.run(ids);
     },
@@ -226,7 +313,7 @@ export function Workspace({ editor, t, dark, host, attach }) {
       const current = editor.objects;
       const ids = selection && editor.selectionIds();
       const list = ids?.size ? current.filter(n=>ids.has(n.id)) : current;
-      editor.view(fit(list, rect(),editor.graph));
+      editor.view(fit(list,usable(),editor.graph));
     },
     zoom(z) { editor.view(zoom(editor.board.view,center(rect()),z)); },
     zoomBy(step) { ui.zoom(stepZoom(editor.board.view.z, step)); },
@@ -237,12 +324,14 @@ export function Workspace({ editor, t, dark, host, attach }) {
     },
     toggleExpand() { setExpanded(v => !v); },
     toggleMap() { setMap(v => !v); },
-    arrange() { editor.tidy(rect()); },
+    arrange() { editor.tidy(usable()); },
     selectAll() { editor.select(nodes.map(n=>n.id),null,null,board.frames.map(f=>f.id)); },
     duplicate() { if (editor.copy()) {editor.paste();if(editor.state.frame) ui.fit(true);} },
     cut() { if (!editor.locked) editor.cut(); },
     exportBoard(selection=false) {
-      const board=selection ? {...emptyBoard(),...editor.selection()} : editor.board;
+      let board;
+      try {board=selection ? editor.exportSelection() : editor.project;}
+      catch(error) {return editor.notify(error.code || 'badGraph',{error:true});}
       const blob = new Blob([JSON.stringify(board, null, 2)], { type: 'application/json' });
       const src = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -312,6 +401,7 @@ export function Workspace({ editor, t, dark, host, attach }) {
       ref={root} data-mi-reading={reading || undefined} aria-label={t('tab')} {...gestures.rootEvents}>
     {gate ? <Gate code={gate} retry={()=>editor.refresh()} t={t}/> : <>
       <Toolbar ui={ui} tool={tool} setTool={setTool} expanded={expanded}/>
+      <Tabs ui={ui}/>
       <div className="mi-content-area">
         <div ref={stage} tabIndex={0} aria-label={t('tab')} role="application"
           className={'mi-stage' + (tool === 'pan' ? ' mi-hand' : '') + (panning ? ' mi-panning' : '') + (link ? ' mi-linking' : '')}
@@ -334,6 +424,7 @@ export function Workspace({ editor, t, dark, host, attach }) {
           </div>}
         </div>
         <Palette ui={ui}/>
+        {library && <Library ui={ui}/>}
         <div className="mi-zoom mi-float">
           <Button icon="minus" size={15} label={t('zoomOut')} disabled={view.z <= MIN_ZOOM} onClick={() => ui.zoomBy(-1)}/>
           <Button className="mi-percent" label={t('reset')} onClick={() => ui.zoom(1)}>{Math.round(view.z * 100)}%</Button>
@@ -343,7 +434,7 @@ export function Workspace({ editor, t, dark, host, attach }) {
           <Button className="mi-wide" icon="map" label={t('map')} aria-pressed={map} onClick={ui.toggleMap}/>
           <Button icon="help" label={t('shortcuts')} onClick={() => dialog('shortcuts')}/>
         </div>
-        {map && !!editor.objects.length && size.width >= 580 && size.height >= 380 && <MiniMap ui={ui} size={size}/>}
+        {map && !!editor.objects.length && size.width >= 580 && size.height >= 380 && (!library || size.height>=470) && <MiniMap ui={ui} size={size}/>}
         {link && <div className="mi-tip mi-float">{t('linkHint')}</div>}
         {drop && <div className="mi-drop">{t('drop')}</div>}
         {toast && <div role="status" className={'mi-toast mi-float' + (toast.error ? ' mi-problem' : '')}>
@@ -368,7 +459,7 @@ export function Workspace({ editor, t, dark, host, attach }) {
             editor.paste(scene?{x:scene.x+scene.width+124,y:scene.y}:{x:0,y:0},imported,rect());
             return;
           }
-          dialog('import', null, { message: 'importHint', confirm: () => { editor.change(imported); editor.select([]); } });
+          dialog('import', null, { message: 'importHint', confirm: () => { editor.changeProject(imported,''); } });
         } catch { editor.notify('badGraph', { error: true }); }
       }}/>
       {menu && <Menu key={menu.kind + (menu.id || '')} ui={ui} menu={menu}/>}

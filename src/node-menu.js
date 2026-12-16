@@ -1,24 +1,27 @@
 import { inputFor, SCALARS, MEDIA, modelForLink, sourceIssue, TYPES } from '../lib/graph.js';
+import { flowNode, sourceNode } from '../lib/flows.js';
+import { canRead } from '../lib/variables.js';
 import { firstPort, roles, specFor, toolInput } from '../lib/tools.js';
 
 // Keep the same catalogue for browsing, searching and dropping a wire.
 const groups = [
   ['nodes', 'ai'], ['sources', 'image'], ['processors', 'text'],
   ['dataTools','table'], ['math','math'], ['numberCompare','numberCompare'],
-  ['logic','logic'], ['conditions','branch'], ['localMedia','resize']
+  ['logic','logic'], ['conditions','branch'], ['variables','variable'], ['localMedia','resize']
 ];
 const entries = [
   ...MEDIA.map(kind => ({key:kind+'Node', group:'nodes', kind, role:'generate', icon:kind})),
   ...TYPES.map(kind => ({key:kind+'Source', group:'sources', kind, role:'source', icon:kind})),
   ...['join','format',...roles].map(role => {
     const spec = specFor({role});
-    return {key:role, group:spec?.group || 'processors', kind:spec?.kind || 'text', role, icon:role, symbol:spec?.symbol};
+    return {key:role, group:spec?.group || 'processors', kind:spec?.kind || 'text', role, icon:spec?.variable?'variable':role, symbol:spec?.symbol};
   })
 ];
 
 function accepts(editor, pin) {
   if (!pin) return () => true;
-  const node = editor.getNode(pin.id);
+  const target=editor.getNode(pin.id);
+  const node=pin.side==='out' && flowNode(target) ? sourceNode(editor.graph,pin.id,pin.port) : target;
   if (!node) return () => false;
   if (pin.side === 'in') {
     const input = inputFor(node, pin.kind, editor.catalog, pin.port, editor.graph);
@@ -27,6 +30,7 @@ function accepts(editor, pin) {
   }
   return ({kind, role}) => {
     const spec = specFor({role});
+    if(spec?.variable) return kind===pin.kind && (kind!=='enum' || !!node.binding);
     if (spec) {
       const input=toolInput(spec,pin.kind,firstPort(spec,pin.kind));
       return pin.kind==='enum' ? !!input && !!node.binding : !sourceIssue(node,input);
@@ -37,7 +41,14 @@ function accepts(editor, pin) {
 }
 
 export function nodeGroups(editor, pin) {
-  const allowed = entries.filter(accepts(editor, pin));
+  const accept=accepts(editor,pin);
+  const allowed = entries.filter(accept);
+  if(!pin || pin.side==='in') for(const {node,key,global} of editor.variables || []) {
+    if(pin && (!accept(node) || !canRead(node,{kind:pin.kind,binding:inputFor(editor.getNode(pin.id),
+      pin.kind,editor.catalog,pin.port,editor.graph)?.binding}))) continue;
+    allowed.push({key:'readVariable',group:'variables',role:'readVariable',icon:'readVariable',
+      variable:key,name:node.title,kind:node.kind,global});
+  }
   return groups.map(([key,icon]) => ({key, icon, rows:allowed.filter(row => row.group === key)}))
     .filter(group => group.rows.length);
 }
@@ -57,7 +68,7 @@ export function searchRows(rows, query, t) {
   return rows.filter(row => {
     const media = specFor(row)?.media;
     const content = [t(row.key), row.key, row.role, row.kind, row.group && t(row.group),
-      media, media && t(media), row.kind && t(row.kind), row.symbol, ...(aliases[row.role]||[]),
+      media, media && t(media), row.kind && t(row.kind), row.symbol, row.name, ...(aliases[row.role]||[]),
       row.role?.startsWith('if') && 'if else', row.alias].join(' ').toLowerCase();
     return terms.every(term => content.includes(term));
   });

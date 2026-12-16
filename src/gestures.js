@@ -1,7 +1,9 @@
 import React from 'react';
 import { specFor, wired } from '../lib/tools.js';
-import { inputFor, portKind } from '../lib/graph.js';
+import { flowNode, ports, sourceNode } from '../lib/flows.js';
+import { inputFor, portKind, SCALARS } from '../lib/graph.js';
 import { combining, partKey, wireAt } from '../lib/fields.js';
+import { libraryDrag } from './flow-library.jsx';
 import { pinData } from './cards.jsx';
 import { center, intersect, socketPoint, stepZoom, WIDTH, world, zoom } from './layout.js';
 
@@ -32,7 +34,7 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
   const point = e => world(stagePoint(e), editor.board.view);
   const cancel = () => { gesture.current = null; setMoving(null); setBox(null); setLink(null); setPanning(false); };
   const startLink = pin => {
-    if (pin.side === 'in' && !inputFor(editor.getNode(pin.id), pin.kind, editor.catalog, pin.port)) {
+    if (pin.side === 'in' && !inputFor(editor.getNode(pin.id), pin.kind, editor.catalog, pin.port, editor.graph)) {
       editor.notify('unsupported', { error: true }); return;
     }
     setLink({ pin, point: socketPoint(editor.getNode(pin.id), pin.side, pin.port, editor.graph) });
@@ -96,7 +98,7 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
     else if (editable(e.target)) { e.stopPropagation(); return; }
     else if (mod) {
       fn = ({
-        a: ui.selectAll, c: () => editor.copy(), x: ui.cut, d: ui.duplicate,
+        a: ui.selectAll, g: ui.fold, c: () => editor.copy(), x: ui.cut, d: ui.duplicate,
         z: () => editor.history(e.shiftKey), y: () => editor.history(true),
         o: ui.importBoard, '0': () => ui.zoom(1), '=': () => ui.zoomBy(1), '+': () => ui.zoomBy(1), '-': () => ui.zoomBy(-1)
       })[key];
@@ -105,7 +107,7 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
     else if (key === 'delete' || key === 'backspace') fn = () => editor.remove(selected, wire);
     else if (key === 'c' && !e.repeat && !e.altKey && !editor.locked) fn = () => ui.comment();
     else if (key === 'f2' && editor.state.frame && !editor.locked) fn = () => ui.dialog('editFrame',editor.state.frame);
-    else if (key === 'f2' && selected.length === 1 && !editor.locked) fn = () => ui.dialog('rename', selected[0]);
+    else if (key === 'f2' && selected.length === 1 && !editor.locked) fn = () => ui.rename(selected[0]);
     else if (key === 'home' || key === 'f') fn = () => ui.fit(key === 'f');
     else if (key === 'h' || key === 'v') fn = () => setTool(key === 'h' ? 'pan' : 'select');
     else if (key === 'g' && !e.repeat && !e.altKey) fn = ui.toggleGrid;
@@ -232,15 +234,19 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
     if (end?.closest('.mi-node')) {
       const id = end.closest('.mi-node').dataset.id;
       const node = editor.getNode(id);
-      if(g.pin.side==='in') return editor.link(g.pin,{id,side:'out',kind:node.kind});
+      if(g.pin.side==='in') {
+        const out=ports(node,'out',editor.graph.flows).find(p=>p.kind===g.pin.kind);
+        return editor.link(g.pin,{id,side:'out',kind:out?.kind || node.kind,port:out?.id});
+      }
       if(end.closest('.mi-add-operand')) return editor.link(g.pin,{id,side:'in',append:true});
       const kind=g.pin.kind;
       const direct=end.closest('[data-input]')?.dataset.input ?? end.closest('[data-param]')?.dataset.param ??
         end.closest('[data-param-row]')?.dataset.paramRow;
       const spec=specFor(node);
       const tool=spec?.inputs.filter(f=>wired(f) && (f.kind===kind || spec.symbol));
-      const source=editor.getNode(g.pin.id);
-      const port=direct || tool?.find(f=>!wireAt(editor.graph,id,f.key))?.key || tool?.[0]?.key ||
+      const source=sourceNode(editor.graph,g.pin.id,g.pin.port);
+      const slot=flowNode(node) && ports(node,'in',editor.graph.flows).find(p=>p.kind===kind && !wireAt(editor.graph,id,p.id));
+      const port=direct || slot?.id || tool?.find(f=>!wireAt(editor.graph,id,f.key))?.key || tool?.[0]?.key ||
         (kind==='text' && combining(node) ?
           node.parts.map((_,i)=>partKey(i)).find(p=>!wireAt(editor.graph,id,p)) || partKey(0) :
           kind==='enum' ? source.binding?.port : kind);
@@ -257,7 +263,7 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
     if(frame) return ui.openMenu('frame',e,frame);
     const edge = e.target.closest('[data-wire]')?.dataset.wire;
     const pin = pinData(e.target);
-    if (pin && editor.edgesFor(pin).length) return ui.openMenu('pin', e, id, pin);
+    if (pin && (editor.edgesFor(pin).length || SCALARS.includes(pin.kind) && !e.target.closest('[aria-disabled=true]'))) return ui.openMenu('pin', e, id, pin);
     if (id && !editor.state.selected.includes(id)) editor.select([id]);
     if (edge) editor.select([], edge);
     if (edge || id) ui.openMenu(edge ? 'edge' : 'node', e, edge || id);
@@ -267,7 +273,7 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
     const pin = pinData(target);
     const source = target?.closest?.('.mi-node[data-role="source"]');
     const replace = source && editor.getNode(source.dataset.id);
-    if (pin?.side === 'in' && !inputFor(editor.getNode(pin.id), pin.kind, editor.catalog, pin.port)) return editor.notify('unsupported', { error: true });
+    if (pin?.side === 'in' && !inputFor(editor.getNode(pin.id), pin.kind, editor.catalog, pin.port, editor.graph)) return editor.notify('unsupported', { error: true });
     if (replace?.kind === 'text') return;
     const list = [...files].slice(0, replace ? 1 : 24);
     void (async () => {
@@ -297,9 +303,19 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
       onDoubleClick: e => {
         if (!e.target.closest('.mi-node,[data-wire],[data-frame],button') && !editor.locked) ui.addAt(stagePoint(e));
       },
-      onDragOver: e => { if (!editor.locked && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDrop(true); } },
+      onDragOver: e => { if (!editor.locked && (e.dataTransfer.types.includes('Files') || ui.dragItem.current && e.dataTransfer.types.includes(libraryDrag))) { e.preventDefault(); if(!ui.dragItem.current) setDrop(true); } },
       onDragLeave: e => { if (!stage.current.contains(e.relatedTarget)) setDrop(false); },
-      onDrop: e => { e.preventDefault(); setDrop(false); if (!editor.locked) importFiles(e.dataTransfer.files, point(e), e.target); }
+      onDrop: e => {
+        e.preventDefault();setDrop(false);
+        if(editor.locked) return;
+        const item=ui.dragItem.current;
+        ui.dragItem.current=null;
+        if(!item || !e.dataTransfer.types.includes(libraryDrag)) return importFiles(e.dataTransfer.files,point(e),e.target);
+        const p=point(e),pin=pinData(e.target);
+        if(item.type==='call') ui.callFlow(item.id,{x:p.x-134,y:p.y-18});
+        else if(pin?.side==='in') ui.readVariable(item.id,null,pin);
+        else ui.readVariable(item.id,{x:p.x-107,y:p.y-20});
+      }
     }
   };
 }

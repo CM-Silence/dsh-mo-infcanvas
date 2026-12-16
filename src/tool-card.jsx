@@ -30,7 +30,8 @@ function EnumTarget({ui,node,entry}) {
   const param=field=>field.key===undefined?t(field.port==='imageMode'?'mode':field.port):
     (language==='zh' && field.labelZh) || field.label || field.key;
   const label=({model,field})=>[model.providerName || model.providerId,model.name || model.model,param(field)].join(' / ');
-  const linked=editor.graph.outgoing.get(node.id).length || editor.graph.incoming.get(node.id).some(e=>e.kind==='enum');
+  const linked=editor.graph.outgoing.get(node.id).length ||
+    !editor.scope && editor.project.flows?.some(f=>f.nodes.some(n=>n.globalId===node.id)) || editor.graph.incoming.get(node.id).some(e=>e.kind==='enum');
   const name=entry ? label(entry) : node.binding ? [node.binding.providerId,node.binding.model,node.binding.port].join(' / ') : t('missingEnum');
   const picker=!linked && <select aria-label={t('enumTarget')} value={entries.indexOf(entry)}
       disabled={editor.locked || !entries.length} onChange={e=>{
@@ -90,6 +91,8 @@ function ToolField({ui,node,data,field,entry}) {
   }
   return <div data-param-row={key} className={'mi-field-line mi-tool-line'+(inactive?' is-inactive':'')+(invalid?' is-broken':'')}>
     <span title={name}>{field.letter || name}</span>{input()}
+    {specFor(node).variable && field.kind==='text' && <Button icon="expand" label={t('editText')} size={13}
+      onClick={()=>ui.dialog('editText',node.id,{field:key})}/>}
   </div>;
 }
 
@@ -141,6 +144,25 @@ export function ToolCard({ui,node,layout,Preview}) {
   const hasText=node.kind==='text' && !!data.text;
   const entry=node.kind==='enum' && graph.enums.find(e=>sameBinding(e.binding,node.binding));
   const resultLabel=node.kind==='boolean' && data.text ? t(data.text) : data.text;
+  if(spec.variable) return <>
+    <div className="mi-var-mode">
+      {[false,true].map(conditional=>{
+        const key=conditional?'conditionalValue':'directValue';
+        const locked=!conditional && editor.modeLocked(node.id);
+        return <button key={key} type="button" aria-pressed={node.conditional===conditional} title={t(locked?'lockMode':key)}
+          disabled={editor.locked || locked} onClick={()=>node.conditional!==conditional && editor.patch(node.id,{conditional})}>{t(key)}</button>;
+      })}
+    </div>
+    {node.kind==='enum' && <EnumTarget ui={ui} node={node} entry={entry}/>}
+    {layout.fields.map(field=><ToolField key={field.key} entry={entry} ui={ui} node={node} data={data} field={field}/>)}
+    {issue && <div className="mi-issue" role="status" title={t(issue)}><Icon name="warning" size={14}/><span>{t(issue)}</span></div>}
+    <div className="mi-run-row mi-tool-footer">
+      <Button icon="readVariable" size={14} disabled={editor.locked || node.kind==='enum' && !entry}
+        label={t('readVariable')} onClick={()=>ui.readVariable(node.id,{x:node.x+318,y:node.y+layout.out-20})}>{t('readVariable')}</Button>
+      {pending && <Button icon="play" size={13} label={t('process')} disabled={editor.locked || !!issue} onClick={()=>ui.run([node.id])}/>}
+      <output className="mi-scalar-result" title={resultLabel} aria-label={t('output')}>{pending?'…':resultLabel || '—'}</output>
+    </div>
+  </>;
   if(spec.symbol) return <>
     {layout.fields.map(field=><ToolField key={field.key} ui={ui} node={node} data={data} field={field}/>)}
     <div className="mi-op-output" style={{top:layout.out}}>

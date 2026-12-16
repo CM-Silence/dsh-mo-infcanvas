@@ -1,4 +1,6 @@
 import { clamp, generating, MAX_ZOOM, MIN_ZOOM, output, sockets } from '../lib/graph.js';
+import { flowNode, ports } from '../lib/flows.js';
+import { reference } from '../lib/variables.js';
 import { specFor, wired } from '../lib/tools.js';
 import { combining, parameter, partKey, portOf } from '../lib/fields.js';
 
@@ -10,7 +12,9 @@ export function widthOf(node) {
   if(node.width!==undefined) return node.width;
   if(spec?.auto) return COMPACT_WIDTH;
   if(spec?.symbol) return spec.group==='logic' ? 196 : 224;
-  if(spec?.conditional) return 268;
+  if(flowNode(node)) return node.role==='call'?268:244;
+  if(spec?.reader) return 214;
+  if(spec?.conditional || spec?.variable) return 268;
   return WIDTH;
 }
 export const PIN_Y = 64;
@@ -32,9 +36,9 @@ function toolLayout(node,spec,index) {
     const out=top+14+(spec.inputs.length-1)*row/2;
     return {pins,top,out,fields:spec.inputs,height:top+row*spec.inputs.length+4+(index?.issues.has(node.id)?34:0)};
   }
-  const top=spec.conditional ? 47 : 81;
+  const top=spec.conditional || spec.variable ? 47 : 81;
   if(spec.media) pins.set(spec.media,PIN_Y);
-  let y=top+(node.kind==='enum'?40:0);
+  let y=top+(node.kind==='enum'?40:0)+(spec.variable?40:0);
   const fields=spec.inputs.map(field=>{
     const height=field.multiline==='long'?210:field.multiline?104:31;
     if(wired(field)) pins.set(field.key,y+height/2+(field.multiline?11:0));
@@ -43,16 +47,27 @@ function toolLayout(node,spec,index) {
   });
   const previewY=y+38;
   if(node.role==='compare') y+=189;
-  else if(node.kind==='text' && node.role!=='document') y+=85;
+  else if(!spec.variable && node.kind==='text' && node.role!=='document') y+=85;
   else if(output(node) && spec.media) y+=node.kind==='audio'?61:169;
   if(index?.issues.has(node.id)) y+=37;
-  const out=spec.conditional ? (node.kind==='text' ? previewY : y+15.5) : PIN_Y;
+  const out=spec.variable ? y+15.5 : spec.conditional ? (node.kind==='text' ? previewY : y+15.5) : PIN_Y;
   return {pins,top,out,fields,height:y+44};
 }
 
 function measure(node, index) {
   const spec=specFor(node);
   if(spec?.auto) return {pins:new Map([[spec.inputs[0].key,COMPACT_HEIGHT/2]]),out:COMPACT_HEIGHT/2,height:COMPACT_HEIGHT};
+  if(flowNode(node)) {
+    const inputs=ports(node,'in',index?.flows), outputs=ports(node,'out',index?.flows);
+    const pins=new Map(),outs=new Map();
+    let y=47;
+    for(const p of inputs) {pins.set(p.id,y+15);y+=36;}
+    if(inputs.length && outputs.length) y+=6;
+    for(const p of outputs) {outs.set(p.id,y+15);y+=36;}
+    if(!inputs.length && !outputs.length) y+=36;
+    return {pins,outs,inputs,outputs,height:y+7+(index?.issues.has(node.id)?36:0)};
+  }
+  if(spec?.reader) return {pins:new Map(),out:20,height:40};
   if(spec) return toolLayout(node,spec,index);
   if (combining(node)) {
     return { pins: new Map(node.parts.map((_,i) => [partKey(i), 96 + i * 40])),
@@ -132,7 +147,10 @@ export function fit(nodes, rect, index) {
     y: Math.round((rect.height - 18) / 2 - (area.y + area.height / 2) * z), z };
 }
 export function arrange(board, index) {
-  const { nodes, incoming, outgoing } = index;
+  const { nodes } = index;
+  // Hidden references must not pull a distant reader next to its definition.
+  const visible=links=>new Map([...links].map(([id,edges])=>[id,edges.filter(e=>!reference(e))]));
+  const incoming=visible(index.incoming), outgoing=visible(index.outgoing);
   const depth = new Map(), placed = new Map();
   function level(id) {
     if (!depth.has(id)) depth.set(id, Math.max(-1, ...incoming.get(id).map(e => level(e.from))) + 1);
@@ -193,7 +211,7 @@ export function arrange(board, index) {
 }
 export function socketPoint(node, side, port, index) {
   const layout=layoutOf(node,index);
-  const y=(side==='out' ? layout.out : layout.pins.get(port)) ?? PIN_Y;
+  const y=(side==='out' ? layout.outs?.get(port) ?? layout.out : layout.pins.get(port)) ?? PIN_Y;
   return { x: node.x + (side === 'out' ? widthOf(node) : 0), y: node.y + y };
 }
 export function curve(a, b) {
@@ -237,8 +255,8 @@ export function wireRoute(a,b,nodes,index) {
     ' H'+q+' C'+v+','+y+' '+v+','+b.y+' '+b.x+','+b.y;
   return {x,y,path};
 }
-export function conversionSpot(index,source,target,port) {
-  const a=socketPoint(source,'out',source.kind,index), b=socketPoint(target,'in',port,index);
+export function conversionSpot(index,source,target,port,out) {
+  const a=socketPoint(source,'out',out || source.kind,index), b=socketPoint(target,'in',port,index);
   const center={x:(a.x+b.x-COMPACT_WIDTH)/2,y:(a.y+b.y-COMPACT_HEIGHT)/2};
   const obstacles=[...index.nodes.values()].map(n=>({
     left:n.x-COMPACT_WIDTH-12,right:n.x+widthOf(n)+12,top:n.y-COMPACT_HEIGHT-8,bottom:n.y+heightOf(n,index)+8
@@ -250,6 +268,24 @@ export function conversionSpot(index,source,target,port) {
   options.sort((p,q)=>Math.hypot(p.x-center.x,p.y-center.y)-Math.hypot(q.x-center.x,q.y-center.y));
   return options.find(({x,y})=>!obstacles.some(r=>x>r.left && x<r.right && y>r.top && y<r.bottom)) || center;
 }
+// Reserve the actual card rectangle. A short reader can fit directly above
+// a parameter even when its preferred position is occupied by the definition.
+export function vacantSpot(index,node,point) {
+  const w=widthOf(node),h=heightOf(node,index);
+  const obstacles=[...index.nodes.values()].map(n=>({
+    left:n.x-w-32,right:n.x+widthOf(n)+32,top:n.y-h-20,bottom:n.y+heightOf(n,index)+20
+  }));
+  const candidates=[point];
+  for(const {left,right,top,bottom} of obstacles) {
+    if(point.x>left && point.x<right) candidates.push({x:point.x,y:top},{x:point.x,y:bottom});
+    if(point.y>top && point.y<bottom) candidates.push({y:point.y,x:left},{y:point.y,x:right});
+  }
+  const distance=p=>Math.abs(p.x-point.x)+Math.abs(p.y-point.y);
+  const best=candidates.sort((a,b)=>distance(a)-distance(b)).find(({x,y})=>
+    !obstacles.some(box=>x>box.left && x<box.right && y>box.top && y<box.bottom));
+  return {x:Math.round(best.x),y:Math.round(best.y)};
+}
+
 export function freeSpot(nodes, point) {
   let { x, y } = point;
   for (let i = 0; i < 24 && nodes.some(n => Math.abs(n.x - x) < 84 && Math.abs(n.y - y) < 84); i++) {
