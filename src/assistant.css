@@ -1,0 +1,128 @@
+/* Detached from document flow only in the active canvas Session. */
+[data-mi-view] [data-width-handle], .mi-session-template { display:none!important }
+[data-mi-view][data-mi-expanded] {
+  position:fixed!important; inset:0!important; width:100vw!important; height:100dvh!important;
+  margin:0!important; z-index:100!important; background:var(--dsw-alias-bg-base,#151619);
+}
+[data-mi-workspace] {
+  position:relative!important; overflow:hidden!important; padding:0!important; scrollbar-gutter:auto!important;
+  --dsh-composer-height:0px!important;
+}
+[data-mi-composer] {
+  position:absolute!important; z-index:9; bottom:14px!important; top:auto!important;
+  inset-inline:0!important; margin:0 auto!important; width:min(670px,100% - var(--mi-spacing,508px))!important;
+  padding:0!important; border:0!important; background:none!important; height:auto!important; min-height:0!important;
+  display:flex!important; flex-direction:column; align-items:stretch!important; pointer-events:none;
+  --mi-surface:var(--mi-panel,var(--dsw-alias-bg-module-platform,#2c2c2e));
+  --mi-ink:var(--dsw-alias-label-primary,#eee);
+  --mi-dim:var(--dsw-alias-label-secondary,#92969e);
+  --mi-accent:var(--dsw-alias-brand-primary,#75a3ff);
+  --mi-hi:color-mix(in srgb, var(--mi-ink) 8%, transparent);
+  --mi-lift:0 6px 22px #0002,0 1px 4px #0001;
+}
+[data-mi-composer]::before, [data-mi-composer]::after,
+[data-mi-composer]:has(.mi-assist[data-open=false]) > [data-slot="conversation.composer"],
+[data-mi-composer] [data-mo-media-seat], [data-mi-composer] [data-composer-dock] { display:none!important }
+[data-mi-composer] > [data-slot="conversation.composer"] { pointer-events:auto }
+[data-mi-composer] [data-slot="conversation.composer.bar"] > :has(> [data-composer-card]) {
+  width:100%!important; max-width:100%!important; padding:0!important; margin:0!important;
+}
+[data-mi-composer] [data-composer-card] { width:100%!important; max-width:100%!important; margin:0!important }
+[data-mi-composer] [data-input-scroll] { max-height:min(200px,28vh)!important }
+[data-mi-composer] [data-slot="conversation.input.model"] { pointer-events:auto }
+[data-mi-width=sm] > [data-mi-composer] { width:min(670px,100% - 36px)!important }
+[data-mi-width=xs] > [data-mi-composer] { width:calc(100% - 18px)!important }
+[data-mi-width=xs] > [data-mi-composer],
+[data-mi-width=sm] > [data-mi-composer]:has(.mi-assist[data-open=true]) { bottom:62px!important }
+[data-mi-composer] [data-slot="conversation.input.model"] > :is(div,span) > button { max-width:min(255px,38% + 140px) }
+[data-mi-composer][data-mi-narrow] [data-composer-card] > :has([data-slot="conversation.input.model"]) {
+  flex-wrap:wrap!important; align-items:center!important; gap:3px!important; min-width:0!important;
+  flex-shrink:0!important; height:auto!important; padding-inline:8px!important;
+}
+[data-mi-narrow] [data-composer-card] > div > :has([data-slot="conversation.input.permission"]),
+[data-mi-narrow] [data-composer-card] > div > :has([data-slot="conversation.input.model"]) {
+  min-width:0!important; flex:0 0 100%!important; max-width:100%!important; gap:6px!important;
+}
+[data-mi-narrow] [data-composer-card] > div > :has([data-slot="conversation.input.model"]) { justify-content:flex-end!important }
+[data-mi-narrow] :is([data-slot="conversation.input.permission"],[data-slot="conversation.input.model"]) > :is(div,span) > button {
+  max-width:calc(var(--mi-w) - 112px)!important; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+[data-mi-narrow] [data-composer-input] { overflow-wrap:anywhere }
+[data-mi-narrow] [data-composer-placeholder] { text-overflow:ellipsis; white-space:nowrap }
+[data-mi-narrow] [data-input-scroll] { max-height:min(130px,19vh)!important }
+.mi-assist {
+  position:relative; display:flex; align-items:center; justify-content:center; width:100%; pointer-events:none;
+  color:var(--mi-ink); font-size:13px; line-height:1.5; -webkit-app-region:no-drag;
+}
+.mi-assist[data-open=true] { position:absolute; bottom:calc(100% + 9px); left:0; justify-content:flex-start }
+.mi-launcher, .mi-mini {
+  color:var(--mi-ink); pointer-events:auto; background:var(--mi-surface);
+  box-shadow:var(--mi-shadow,var(--mi-lift)); border:1px solid color-mix(in srgb,var(--mi-ink) 8%,transparent);
+}
+.mi-launcher { display:flex; align-items:center; padding:3px; border-radius:99px; gap:2px; box-sizing:border-box; max-width:100% }
+.mi-launcher button, .mi-chat-title button, .mi-plan-actions button {
+  display:flex; background:transparent; color:inherit; cursor:pointer; border:0; min-width:28px; height:28px; padding:0;
+  border-radius:20px; position:relative; align-items:center; justify-content:center; gap:7px; font-size:13px; font-family:inherit;
+}
+.mi-launcher button:first-child:has(span) { padding:0 10px }
+.mi-launcher button > span { text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
+.mi-launcher .mi-toggle-input .mi-icon { color:var(--mi-accent) }
+.mi-launcher .mi-toggle-chat { color:var(--mi-dim) }
+.mi-launcher button:is(:hover,[aria-expanded=true]), .mi-chat-title button:hover, .mi-plan-actions button:hover {
+  color:var(--mi-ink); background:var(--mi-hi);
+}
+.mi-launcher button:focus-visible, .mi-chat-title button:focus-visible, .mi-plan-actions button:focus-visible {
+  outline:2px solid var(--mi-accent); outline-offset:1px;
+}
+.mi-launcher button:disabled, .mi-plan-actions button:disabled { cursor:default; opacity:.5 }
+.mi-chat-title i,.mi-launcher i { display:block; width:6px; height:6px; border-radius:50%; background:var(--mi-dim); corner-shape:round }
+.mi-chat-title i.is-busy,.mi-launcher i { background:var(--mi-accent); box-shadow:0 0 0 3px color-mix(in srgb,var(--mi-accent) 18%,transparent) }
+.mi-launcher i { position:absolute; right:3px; top:4px }
+.mi-mini {
+  box-sizing:border-box; position:absolute; right:0; bottom:calc(100% + 10px);
+  width:min(385px,100%); height:min(365px,43vh,var(--mi-chat-space,380px)); min-height:0;
+  background:color-mix(in srgb,var(--mi-surface) 86%,transparent);
+  backdrop-filter:blur(9px) saturate(1.08);
+  border-radius:var(--mi-radius,24px); display:flex; flex-direction:column; overflow:hidden;
+}
+.mi-assist[data-open=true] .mi-mini { bottom:0; max-width:calc(100% - 80px) }
+[data-mi-width=xs] .mi-assist[data-open=true] .mi-mini { bottom:calc(100% + 6px); max-width:100%; height:min(345px,40vh,var(--mi-chat-space,380px) - 42px) }
+.mi-chat-title { display:flex; flex:none; align-items:center; gap:9px; padding:7px 13px 5px 18px; color:var(--mi-dim) }
+.mi-chat-title strong { color:var(--mi-ink); font-size:13px; line-height:1.5; font-weight:550; flex:1; text-align:left }
+.mi-chat-scroll {
+  flex:1; position:relative; display:flex; flex-direction:column; min-height:0; min-width:0; overflow:auto;
+  overscroll-behavior:contain; scrollbar-width:thin; overflow-wrap:anywhere; padding:0 0 10px; isolation:isolate;
+  --dsh-composer-height:0px; --dsh-conversation-viewport-height:300px; --dsh-conversation-content-width:100%;
+}
+.mi-chat-scroll [data-slot="conversation.session"] > div { width:100%; min-width:0; padding:0 }
+/* DSH reserves side gutters for the full-size turn navigator. Inside the
+   compact transcript those gutters would clip tool and message actions. */
+.mi-chat-scroll :has(> [data-chat-flow]) { padding-inline:0!important }
+.mi-chat-scroll [data-turn-tail] [data-clock] {
+  flex-wrap:wrap!important; height:auto!important; row-gap:3px; min-width:0; max-width:100%;
+}
+.mi-chat-scroll [data-turn-tail] [data-clock] > span:has(button) {
+  min-width:0; flex:0 0 auto; max-width:100%;
+}
+.mi-chat-scroll [data-chat-flow] { box-sizing:border-box; padding-inline:14px!important; max-width:100%!important }
+.mi-chat-scroll [data-chat-flow] > * { min-width:0; max-width:100% }
+.mi-chat-scroll pre { max-width:100%; overflow:auto }
+[data-mi-narrow] .mi-chat-scroll [data-chat-flow] { padding-inline:12px!important }
+[data-mi-narrow] .mi-chat-scroll [data-message-bubble] { padding-inline:10px!important }
+[data-mi-narrow] .mi-chat-scroll [data-turn-tail] [data-clock] { column-gap:5px!important; margin-inline:0!important }
+[data-mi-narrow] .mi-chat-scroll [data-chat-flow-kind] { min-width:0; overflow-wrap:anywhere }
+[data-mi-narrow] .mi-mini { border-radius:min(var(--mi-radius,20px),18px) }
+[data-mi-narrow] .mi-chat-title { padding:4px 8px 3px 12px }
+[data-mi-narrow] .mi-toggle-input span { max-width:calc(var(--mi-w) - 150px) }
+.mi-plan { padding:9px 13px 12px; flex:0 1 auto; overflow:auto; max-height:67%; min-height:0; border-top:1px solid var(--mi-hi); font-size:12px }
+.mi-plan summary { font-weight:550; cursor:pointer; line-height:1.6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.mi-plan summary .mi-icon { vertical-align:-2px; margin-inline:1px 3px; color:var(--mi-dim); display:inline }
+.mi-plan ol { margin:6px 0; padding:0 0 0 19px; max-height:115px; overflow:auto; scrollbar-width:thin; overscroll-behavior:contain; overflow-wrap:anywhere }
+.mi-plan li { margin:5px 0 }
+.mi-plan p,.mi-plan small { display:block; margin:3px 0; color:var(--mi-dim); white-space:pre-wrap; line-height:1.45 }
+.mi-plan-actions { display:flex; align-items:center; flex-wrap:wrap-reverse; justify-content:flex-end; gap:6px; margin-top:7px }
+.mi-plan-actions button { font-size:12px; padding:2px 9px; line-height:1.3; height:auto; min-height:27px }
+.mi-plan-actions button.mi-plan-apply { color:var(--mi-ink); background:color-mix(in srgb,var(--mi-accent) 24%,transparent) }
+.mi-plan-actions button.mi-plan-apply:hover { background:color-mix(in srgb,var(--mi-accent) 38%,transparent) }
+[data-mi-narrow] .mi-plan { padding:6px 9px 8px }
+@media (prefers-reduced-transparency:reduce) { .mi-mini { background:var(--mi-surface); backdrop-filter:none } }

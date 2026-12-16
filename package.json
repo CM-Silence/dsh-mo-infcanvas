@@ -1,0 +1,50 @@
+{
+  "name": "dsh-mo-infcanvas",
+  "version": "0.2.1",
+  "description": "Session-based infinite media canvas for DeepSeek Harness and dsh-mo-anything",
+  "license": "Apache-2.0",
+  "author": "CM-Silence",
+  "type": "module",
+  "main": "lib/index.js",
+  "icon": "./icon.svg",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": ["lib", "skills", "icon.svg", "cordis.patch.yml", "README.md", "REFERENCES.md", "docs", "LICENSE", "NOTICE"],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "check": "node scripts/build.mjs --check",
+    "test": "node --test test/*.test.mjs",
+    "test:browser": "node scripts/browser.mjs",
+    "prepack": "npm run build"
+  },
+  "engines": { "dsh": ">=0.2.1-rc.2", "node": ">=22" },
+  "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "canvas", "image", "audio", "video"],
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.0.5",
+    "dsh-mo-anything": ">=0.5.0"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": { "optional": true },
+    "dsh-mo-anything": { "optional": true }
+  },
+  "devDependencies": {
+    "esbuild": "0.25.12",
+    "playwright-core": "1.61.1",
+    "react": "19.2.7",
+    "react-dom": "19.2.7"
+  },
+  "dsh": {
+    "bundle": { "patch": "./cordis.patch.yml" },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-chat"
+      ]
+    }
+  }
+}

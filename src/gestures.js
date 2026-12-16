@@ -1,0 +1,261 @@
+import React from 'react';
+import { generating, inputFor, uid } from '../lib/graph.js';
+import { combining, partKey, wireAt } from '../lib/fields.js';
+import { pinData } from './cards.jsx';
+import { center, intersect, socketPoint, stepZoom, WIDTH, world, zoom } from './layout.js';
+
+const editable = el => !!el?.closest?.('input,textarea,select,[contenteditable="true"]');
+const interactive = el => !!el?.closest?.('button,input,textarea,select,label,a,video,audio');
+function relative(e, element) {
+  const r = element.getBoundingClientRect();
+  return { x: e.clientX - r.left, y: e.clientY - r.top };
+}
+function rectOf(a, b) {
+  return { x: Math.min(a.x,b.x), y: Math.min(a.y,b.y), width: Math.abs(b.x-a.x), height: Math.abs(b.y-a.y) };
+}
+
+export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
+  const { editor } = ui;
+  const gesture = React.useRef(null);
+  const space = React.useRef(false);
+  const last = React.useRef(null);
+  const noMenu = React.useRef(0);
+  const [box, setBox] = React.useState(null);
+  const [moving, setMoving] = React.useState(null);
+  const [link, setLink] = React.useState(null);
+  const [panning, setPanning] = React.useState(false);
+  const [drop, setDrop] = React.useState(false);
+  const current = React.useRef(null);
+  current.current = { ui, menu, modal, expanded };
+  const stagePoint = e => relative(e, stage.current);
+  const point = e => world(stagePoint(e), editor.board.view);
+  const cancel = () => { gesture.current = null; setMoving(null); setBox(null); setLink(null); setPanning(false); };
+  const startLink = pin => {
+    if (pin.side === 'in' && !inputFor(editor.getNode(pin.id), pin.kind, editor.catalog, pin.port)) {
+      editor.notify('unsupported', { error: true }); return;
+    }
+    setLink({ pin, point: socketPoint(editor.getNode(pin.id), pin.side, pin.port, editor.graph) });
+  };
+  const keyboardLink = pin => {
+    if (link) { editor.link(link.pin, pin); setLink(null); }
+    else startLink(pin);
+  };
+  React.useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const wheel = e => {
+      if (current.current.modal || current.current.menu || editor.state.gate) return;
+      if (!e.ctrlKey && !e.metaKey && e.target.closest('textarea') && e.target.scrollHeight > e.target.clientHeight) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const view = editor.board.view;
+      const scale = e.deltaMode === 1 ? 18 : e.deltaMode === 2 ? el.clientHeight : 1;
+      if (e.ctrlKey || e.metaKey) {
+        if (e.deltaY) editor.view(zoom(view, relative(e, el), stepZoom(view.z, -e.deltaY)));
+      } else {
+        const sideways = e.shiftKey && !e.deltaX;
+        const page = el.closest('[data-mi-view],.mi-page') || el.closest('[data-slot="conversation.view"]');
+        if (page && page.scrollWidth > page.clientWidth && (sideways || Math.abs(e.deltaX) > Math.abs(e.deltaY))) {
+          page.scrollLeft += (sideways ? e.deltaY : e.deltaX) * scale;
+          return;
+        }
+        editor.view({ ...view, x: view.x - (sideways ? e.deltaY : e.deltaX) * scale, y: view.y - (sideways ? 0 : e.deltaY * scale) });
+      }
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    const blur = () => { space.current = false; cancel(); };
+    const keyup = e => { if (e.code === 'Space') { space.current = false; if (!gesture.current) setPanning(false); } };
+    window.addEventListener('blur', blur);
+    window.addEventListener('keyup', keyup);
+    return () => {
+      el.removeEventListener('wheel', wheel);
+      window.removeEventListener('blur', blur);
+      window.removeEventListener('keyup', keyup);
+    };
+  }, [editor, expanded, !!editor.state.gate]);
+
+  function keyDown(e) {
+    if (e.nativeEvent.isComposing || e.isComposing) return;
+    if (modal) { e.stopPropagation(); return; }
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+    const { selected, wire, progress } = editor.state;
+    const run = () => {
+      const targets = selected.filter(id => generating(editor.getNode(id)));
+      ui.run(targets.length ? targets : ui.generators);
+    };
+    let fn;
+    if (key === 'escape') fn = () => {
+      if (menu) ui.closeMenu();
+      else if (link || gesture.current) cancel();
+      else if (editable(e.target)) stage.current.focus({ preventScroll: true });
+      else if (expanded) ui.toggleExpand();
+      else editor.select([]);
+    };
+    else if (menu) return;
+    else if (mod && key === 'enter') fn = () => { if (e.altKey) editor.stop(); else if (!progress && !e.repeat) run(); };
+    else if (mod && key === 's') fn = () => editor.save();
+    else if (editable(e.target)) { e.stopPropagation(); return; }
+    else if (mod) {
+      fn = ({
+        a: ui.selectAll, c: () => editor.copy(), x: ui.cut, d: ui.duplicate,
+        z: () => editor.history(e.shiftKey), y: () => editor.history(true),
+        o: ui.importBoard, '0': () => ui.zoom(1), '=': () => ui.zoomBy(1), '+': () => ui.zoomBy(1), '-': () => ui.zoomBy(-1)
+      })[key];
+      // Paste is handled by the paste event, so images copied outside DSH work too.
+    } else if (key === ' ' && !e.target.closest('button')) fn = () => { space.current = true; setPanning(true); };
+    else if (key === 'delete' || key === 'backspace') fn = () => editor.remove(selected, wire);
+    else if (key === 'f2' && selected.length === 1 && !editor.locked) fn = () => ui.dialog('rename', selected[0]);
+    else if (key === 'home' || key === 'f') fn = () => ui.fit(key === 'f');
+    else if (key === 'h' || key === 'v') fn = () => setTool(key === 'h' ? 'pan' : 'select');
+    else if (key === 'g' && !e.repeat && !e.altKey) fn = ui.toggleGrid;
+    else if (key === '?') fn = () => ui.dialog('shortcuts');
+    else if (key === 'a' && e.shiftKey && !editor.locked) fn = () => ui.addAt(last.current || center(stage.current.getBoundingClientRect()));
+    else if (key.startsWith('arrow') && selected.length) fn = () => {
+      const step = e.shiftKey ? 16 : 1;
+      editor.move(selected, (Number(key === 'arrowright') - Number(key === 'arrowleft')) * step,
+        (Number(key === 'arrowdown') - Number(key === 'arrowup')) * step, 'nudge');
+    };
+    if (typeof fn === 'function') { e.preventDefault(); e.stopPropagation(); fn(); }
+  }
+
+  function down(e) {
+    if (gesture.current || e.button > 2 || editor.state.gate) return;
+    const pin = pinData(e.target);
+    const node = e.target.closest('.mi-node');
+    const wire = e.target.closest('[data-wire]');
+    const id = node?.dataset.id;
+    const pan = e.button === 1 || e.button === 2 || space.current || tool === 'pan';
+    const additive = e.shiftKey || e.ctrlKey || e.metaKey;
+    const selected = editor.state.selected;
+    if (editable(e.target) || e.target.closest('video,audio')) {
+      if (id && !selected.includes(id)) editor.select([id]);
+      return;
+    }
+    if (!pin && interactive(e.target) && !space.current && e.button === 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    ui.closeMenu();
+    stage.current.focus({ preventScroll: true });
+    const start = stagePoint(e);
+    const g = { pointer: e.pointerId, start, view: editor.board.view, at: point(e), selected, previous: start, button: e.button };
+    if (pan) { g.type = 'pan'; setPanning(true); }
+    else if (pin && !editor.locked) {
+      if (e.altKey) { setLink(null); editor.unlink(pin); return; }
+      if (e.target.closest('[aria-disabled=true]')) { editor.notify('unsupported', { error: true }); return; }
+      if (link) { keyboardLink(pin); return; }
+      g.type = 'link'; g.pin = pin; startLink(pin);
+    } else if (link) { setLink(null); return; }
+    else if (wire) {
+      if (e.altKey) editor.remove([], wire.dataset.wire);
+      else editor.select([], wire.dataset.wire);
+      return;
+    } else if (node) {
+      const ids = additive ? selected.includes(id) ? selected.filter(i => i !== id) : [...selected,id]
+        : selected.includes(id) ? selected : [id];
+      editor.select(ids);
+      if (editor.locked || !ids.includes(id)) return;
+      g.type = 'move'; g.ids = ids; g.group = uid();
+    } else {
+      g.type = 'box'; g.additive = additive;
+      if (!additive) editor.select([]);
+    }
+    gesture.current = g;
+    stage.current.setPointerCapture(e.pointerId);
+  }
+  function move(e) {
+    const now = last.current = stagePoint(e);
+    const g = gesture.current;
+    if (link) setLink({ ...link, point: point(e) });
+    if (!g || g.pointer !== e.pointerId) return;
+    const dx = now.x - g.start.x, dy = now.y - g.start.y;
+    if (!g.moved && Math.hypot(dx, dy) < 3) return;
+    g.moved = true;
+    if (g.type === 'pan') editor.view({ ...g.view, x: g.view.x + dx, y: g.view.y + dy });
+    if (g.type === 'move') {
+      setMoving(g.ids);
+      editor.move(g.ids, (now.x - g.previous.x) / g.view.z, (now.y - g.previous.y) / g.view.z, g.group);
+      g.previous = now;
+    }
+    if (g.type === 'box') {
+      setBox(rectOf(g.start, now));
+      const bounds = rectOf(g.at, point(e));
+      const hits = editor.board.nodes.filter(n => intersect(n, bounds, editor.graph)).map(n => n.id);
+      editor.select(g.additive ? [...new Set([...g.selected, ...hits])] : hits);
+    }
+  }
+  function up(e) {
+    const g = gesture.current;
+    if (!g || g.pointer !== e.pointerId) return;
+    gesture.current = null;
+    setMoving(null); setBox(null); setPanning(space.current);
+    if (g.type === 'pan' && g.button === 2 && g.moved) noMenu.current = Date.now() + 200;
+    if (g.type !== 'link' || !g.moved) return;
+    setLink(null);
+    const end = document.elementFromPoint(e.clientX,e.clientY);
+    const target = pinData(end);
+    if (target) return editor.link(g.pin, target);
+    if (end?.closest('.mi-node')) {
+      const id = end.closest('.mi-node').dataset.id;
+      const node = editor.getNode(id);
+      const port = g.pin.kind === 'text' && g.pin.side === 'out'
+        ? end.closest('[data-input]')?.dataset.input || (combining(node)
+          ? node.parts.map((_,i) => partKey(i)).find(p => !wireAt(editor.graph,id,p)) || partKey(0) : 'text')
+        : g.pin.kind;
+      editor.link(g.pin, { id, side: g.pin.side === 'in' ? 'out' : 'in', kind: g.pin.kind, port });
+    } else if (stage.current.contains(end)) ui.addAt(stagePoint(e), g.pin);
+  }
+  function context(e) {
+    if (editable(e.target)) return;
+    e.preventDefault(); e.stopPropagation();
+    if (Date.now() < noMenu.current || gesture.current?.moved) return;
+    cancel();
+    const id = e.target.closest('.mi-node')?.dataset.id;
+    const edge = e.target.closest('[data-wire]')?.dataset.wire;
+    const pin = pinData(e.target);
+    if (pin && editor.edgesFor(pin).length) return ui.openMenu('pin', e, id, pin);
+    if (id && !editor.state.selected.includes(id)) editor.select([id]);
+    if (edge) editor.select([], edge);
+    if (edge || id) ui.openMenu(edge ? 'edge' : 'node', e, edge || id);
+    else ui.addAt(stagePoint(e));
+  }
+  function importFiles(files, at, target) {
+    const pin = pinData(target);
+    const source = target?.closest?.('.mi-node[data-role="source"]');
+    const replace = source && editor.getNode(source.dataset.id);
+    if (pin?.side === 'in' && !inputFor(editor.getNode(pin.id), pin.kind, editor.catalog, pin.port)) return editor.notify('unsupported', { error: true });
+    if (replace?.kind === 'text') return;
+    const list = [...files].slice(0, replace ? 1 : 24);
+    void (async () => {
+      for (const [i, file] of list.entries()) {
+        await editor.upload(file, { x: at.x - WIDTH / 2 + (i % 3) * (WIDTH + 24), y: at.y - 40 + Math.floor(i / 3) * 310 },
+          pin?.side === 'in' ? pin : null, replace);
+      }
+    })();
+  }
+  const onPaste = e => {
+    if (modal || menu || editable(e.target) || editor.locked) return;
+    if (e.clipboardData.files.length) {
+      e.preventDefault();
+      importFiles(e.clipboardData.files, world(last.current || center(stage.current.getBoundingClientRect()), editor.board.view));
+    } else if (editor.clipboard) { e.preventDefault(); editor.paste(); }
+    else if (e.clipboardData.getData('text/plain')) {
+      e.preventDefault();
+      const at = world(last.current || center(stage.current.getBoundingClientRect()), editor.board.view);
+      editor.add('text', 'source', at, null, { prompt: e.clipboardData.getData('text/plain').slice(0,16000) });
+    }
+  };
+  return {
+    moving, box, panning, drop, link, keyboardLink, cancel,
+    rootEvents: { onKeyDown: keyDown, onPaste },
+    stageEvents: {
+      onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerCancel: cancel, onContextMenu: context,
+      onDoubleClick: e => {
+        if (!e.target.closest('.mi-node,[data-wire],button') && !editor.locked) ui.addAt(stagePoint(e));
+      },
+      onDragOver: e => { if (!editor.locked && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDrop(true); } },
+      onDragLeave: e => { if (!stage.current.contains(e.relatedTarget)) setDrop(false); },
+      onDrop: e => { e.preventDefault(); setDrop(false); if (!editor.locked) importFiles(e.dataTransfer.files, point(e), e.target); }
+    }
+  };
+}

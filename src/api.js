@@ -1,0 +1,33 @@
+export function canvasApi(session) {
+  const base = '/api/mo-infcanvas/';
+  function url(route, params = {}) {
+    return base + route + '?' + new URLSearchParams({ session, ...params });
+  }
+  async function send(route, method = 'GET', value, params, signal) {
+    const binary = value instanceof Blob;
+    const response = await fetch(url(route, params), {
+      signal, method, credentials: 'same-origin', cache: 'no-store',
+      headers: { 'X-Mo-InfCanvas': '1', ...(!binary && value && { 'Content-Type': 'application/json' }) },
+      body: binary ? value : JSON.stringify(value)
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data) throw Object.assign(new Error(data?.code || 'requestFailed'), {
+      code: data?.code || (response.status === 403 || response.status === 401 ? 'forbidden' : 'requestFailed')
+    });
+    return data;
+  }
+  return {
+    load: () => send('board'),
+    save: (board, revision) => send('board', 'PUT', { board, revision }),
+    catalog: () => send('catalog'),
+    presence: active => send('assistant','POST',undefined,{active:active ? '1':'0'}),
+    draft: () => send('assistant'),
+    consume: id => send('assistant','DELETE',undefined,{id}),
+    optimize: (body, signal) => send('optimize', 'POST', body, {}, signal),
+    file: (kind, id) => url('file', { kind, id }),
+    upload: (kind, file) => send('upload', 'POST', file, { kind }),
+    start: (id, body) => send('job', 'POST', body, { id }),
+    poll: id => send('job', 'GET', undefined, { id }),
+    cancel: id => send('job', 'DELETE', undefined, { id })
+  };
+}

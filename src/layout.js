@@ -1,0 +1,156 @@
+import { clamp, generating, MAX_ZOOM, MIN_ZOOM, output, sockets } from '../lib/graph.js';
+import { combining, parameter, partKey, portOf } from '../lib/fields.js';
+
+export const WIDTH = 298;
+export const PIN_Y = 64;
+export const ROW = 26;
+// Each immutable graph revision shares node geometry across wires, cards and map.
+const layouts = new WeakMap();
+export function layoutOf(node,index) {
+  if (!index) return measure(node);
+  if (!layouts.has(index)) layouts.set(index,new WeakMap());
+  const cache=layouts.get(index);
+  if (!cache.has(node)) cache.set(node,measure(node,index));
+  return cache.get(node);
+}
+function measure(node, index) {
+  if (combining(node)) {
+    return { pins: new Map(node.parts.map((_,i) => [partKey(i), 96 + i * 40])),
+      height: 181 + node.parts.length * 40 + (node.role === 'format' ? 24 : 0) };
+  }
+  if (!generating(node)) return { pins: new Map(), height: node.kind === 'text' ? 206 :
+    node.kind === 'audio' ? 127 : node.asset ? 290 : 258 };
+  const refs = sockets(node).filter(k => k !== 'text');
+  const pins = new Map(refs.map((k,i) => [k,PIN_Y + ROW * i]));
+  const top = PIN_Y + (refs.length - 1) * ROW + 15;
+  pins.set('text',top + 64);
+  const fields = index?.fields.get(node.id) || [];
+  const wired = new Set((index?.incoming.get(node.id) || []).map(portOf).filter(parameter));
+  const visible = fields.filter(field => node.expanded || wired.has(field.port));
+  for (const port of wired) if (!fields.some(f => f.port === port)) visible.push({ port, unsupported: true });
+  visible.forEach((field,i) => pins.set(field.port,top + 172 + i * 40));
+  const height = top + 200 + visible.length * 40 + (output(node) ? node.kind === 'audio' ? 61 : 169 : 0)
+    + (index?.issues.has(node.id) ? 34 : 0);
+  return { pins, height, top, fields, visible };
+}
+export const heightOf = (n,index) => layoutOf(n,index).height;
+
+export const world = (point, view) => ({ x: (point.x - view.x) / view.z, y: (point.y - view.y) / view.z });
+export const center = rect => ({ x: rect.width / 2, y: rect.height / 2 });
+// Integer tenths avoid drift. Old boards may start between stops.
+export function stepZoom(z, direction) {
+  if (!direction) return z;
+  const ticks = Math.round(z * 100) / 10; // Match the displayed percentage on legacy boards.
+  const next = direction > 0 ? Math.floor(ticks) + 1 : Math.ceil(ticks) - 1;
+  return clamp(next / 10, MIN_ZOOM, MAX_ZOOM);
+}
+export function zoom(view, point, z) {
+  z = clamp(z, MIN_ZOOM, MAX_ZOOM);
+  if (view.z === z) return view;
+  const before = world(point, view);
+  return { x: point.x - before.x * z, y: point.y - before.y * z, z };
+}
+// Cross-fade two aligned grids before their dots get close enough to crowd the canvas.
+export function gridStyle(view, enabled = true) {
+  const { x, y, z } = view;
+  if (!enabled || z <= .4) return { backgroundImage: 'none' };
+  const fade = (from, to) => {
+    const t = clamp((z - from) / (to - from), 0, 1);
+    return t * t * (3 - 2 * t);
+  };
+  const opacity = fade(.4, .95) * .72;
+  const detail = fade(.78, 1);
+  const images = [], sizes = [], positions = [];
+  function layer(step, weight) {
+    const percent = Math.round(100 * opacity * weight);
+    if (!percent) return;
+    const pitch = step * z;
+    images.push('radial-gradient(circle, color-mix(in srgb, var(--dot) ' + percent + '%, transparent) .8px, transparent 1.12px)');
+    sizes.push(pitch + 'px ' + pitch + 'px');
+    positions.push((x - pitch / 2) + 'px ' + (y - pitch / 2) + 'px');
+  }
+  layer(64, 1 - detail);
+  layer(32, detail);
+  return { backgroundImage: images.join(',') || 'none', backgroundSize: sizes.join(','), backgroundPosition: positions.join(',') };
+}
+export function bounds(nodes,index) {
+  const x = Math.min(...nodes.map(n => n.x)), y = Math.min(...nodes.map(n => n.y));
+  const right = Math.max(...nodes.map(n => n.x + WIDTH));
+  const bottom = Math.max(...nodes.map(n => n.y + heightOf(n,index)));
+  return { x, y, width: right - x, height: bottom - y };
+}
+export function fit(nodes, rect, index) {
+  if (!nodes.length) return { x: 0, y: 0, z: 1 };
+  const area = bounds(nodes,index);
+  const pad = Math.min(84, rect.width * .11);
+  const limit = Math.min((rect.width - pad * 2) / area.width, (rect.height - 110) / area.height);
+  const z = clamp(Math.floor(limit * 10) / 10, MIN_ZOOM, 1);
+  return { x: Math.round(rect.width / 2 - (area.x + area.width / 2) * z),
+    y: Math.round((rect.height - 18) / 2 - (area.y + area.height / 2) * z), z };
+}
+export function arrange(board, index) {
+  const { nodes, incoming, outgoing } = index;
+  const depth = new Map(), placed = new Map();
+  function level(id) {
+    if (!depth.has(id)) depth.set(id, Math.max(-1, ...incoming.get(id).map(e => level(e.from))) + 1);
+    return depth.get(id);
+  }
+  // Give each connected component its own rows. Independent workflows
+  // cannot cross even if the source cards were dragged into reverse order.
+  let top = 0;
+  for (const root of [...board.nodes].sort((a,b) => a.y - b.y)) {
+    if (placed.has(root.id)) continue;
+    const group = new Set([root.id]), columns = [];
+    for (const id of group) {
+      for (const e of incoming.get(id)) group.add(e.from);
+      for (const e of outgoing.get(id)) group.add(e.to);
+      (columns[level(id)] ??= []).push(nodes.get(id));
+    }
+    const gap = 56;
+    const heights = columns.map(col => col.reduce((h,n) => h + gap + heightOf(n,index), -gap));
+    const height = Math.max(...heights);
+    const chain = columns.every(col => col.length === 1);
+    // Place downstream cards first. Sort their sources by the actual target
+    // sockets, including the numbered text parts and the reference order.
+    for (let x = columns.length - 1; x >= 0; x--) {
+      const col = columns[x];
+      const desired = new Map();
+      for (const node of col) {
+        const edges = outgoing.get(node.id);
+        if (!edges.length) continue;
+        const points = edges.map(e => {
+          const target = placed.get(e.to);
+          const pin = socketPoint(target, 'in', portOf(e), index);
+          return pin.y + incoming.get(e.to).indexOf(e) / (incoming.get(e.to).length + 1);
+        });
+        desired.set(node.id, points.reduce((sum,y) => sum + y, 0) / points.length);
+      }
+      col.sort((a,b) => (desired.get(a.id) ?? Infinity) - (desired.get(b.id) ?? Infinity) || a.y - b.y);
+      let y = chain ? top : top + (height - heights[x]) / 2;
+      for (const node of col) {
+        placed.set(node.id, { ...node, x:x * (WIDTH + 108), y:Math.round(y) });
+        y += heightOf(node,index) + gap;
+      }
+    }
+    top += height + gap;
+  }
+  return { ...board, nodes: board.nodes.map(n => placed.get(n.id)) };
+}
+export function socketPoint(node, side, port, index) {
+  const y = side === 'out' ? PIN_Y : layoutOf(node,index).pins.get(port) ?? PIN_Y;
+  return { x: node.x + (side === 'out' ? WIDTH : 0), y: node.y + y };
+}
+export function curve(a, b) {
+  const dx = clamp(Math.abs(a.x - b.x) * .46 + Math.abs(a.y - b.y) * .14, 52, 320);
+  return 'M' + a.x + ',' + a.y + ' C' + (a.x + dx) + ',' + a.y + ' ' + (b.x - dx) + ',' + b.y + ' ' + b.x + ',' + b.y;
+}
+export function freeSpot(nodes, point) {
+  let { x, y } = point;
+  for (let i = 0; i < 24 && nodes.some(n => Math.abs(n.x - x) < 84 && Math.abs(n.y - y) < 84); i++) {
+    x += 44; y += 38;
+  }
+  return { x: Math.round(x), y: Math.round(y) };
+}
+export function intersect(node, box, index) {
+  return node.x <= box.x + box.width && node.x + WIDTH >= box.x && node.y <= box.y + box.height && node.y + heightOf(node,index) >= box.y;
+}
