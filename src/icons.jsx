@@ -8,6 +8,12 @@ const paths = {
   table:'M3 4H21V20H3ZM3 9H21M3 14H21M10 9V20',
   pickJson:'M8 3Q5 3 5 6V9Q5 12 2 12Q5 12 5 15V18Q5 21 8 21M16 3Q19 3 19 6V9Q19 12 22 12Q19 12 19 15V18Q19 21 16 21M10 15L14 9',
   replaceText:'M4 7H20L16 3M20 17H4L8 21M4 12H8M16 12H20',
+  number:'M10 4L7 20M17 4L14 20M5 9H20M4 15H19',
+  boolean:'M8 7H16A5 5 0 0 1 16 17H8A5 5 0 0 1 8 7ZM16 10A2 2 0 1 0 16 14A2 2 0 1 0 16 10',
+  enum:'M4 5H20V19H4ZM8 10L12 14L16 10',
+  convert:'M10 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0ZM10 8C14 8 10 16 14 16M16 12H20Q22 12 22 14V18Q22 20 20 20H16Q14 20 14 18V14Q14 12 16 12Z',
+  numberCompare:'M4 5L11 12L4 19M14 9H21M14 15H21',
+  logic:'M6 5H12A7 7 0 0 1 12 19H6ZM2 9H6M2 15H6M19 12H22',
   math:'M4 7H10M7 4V10M14 7H20M5 14L10 19M5 19L10 14M14 15H20M14 19H20',
   branch:'M4 5H7Q11 5 11 9V15Q11 19 7 19H4M11 12H21L17 8M21 12L17 16',
   writeText:'M3 19L6 13L16 3L21 8L11 18L4 20ZM13 6L18 11M15 20H21M4 3V9M1 6H7',
@@ -18,7 +24,7 @@ const paths = {
   palette:'M12 3A9 9 0 1 0 12 21C16 21 10 15 15 15H17C24 15 21 3 12 3ZM7 11V12M10 7V8M15 7V8M18 10V11',
   trimAudio:'M4 4H7V20H4M20 4H17V20H20M10 9V15M14 6V18',
   chat: 'M3 6Q3 3 6 3H18Q21 3 21 6V15Q21 18 18 18H10L5 21V18Q3 18 3 15ZM7 9H17M7 13H13',
-  canvas: 'M12 12C8.5 6.5 7 6 5.4 6C.5 6 .5 18 5.4 18C11 18 13 6 18.6 6C23.5 6 23.5 18 18.6 18C17 18 15.5 17.5 12 12Z',
+  canvas: 'M1.7 17V7M1.7 10.3C1.7 6 7.5 6 7.5 10.3V17M7.5 10.3C7.5 6 12 5.9 13.6 10L15.4 14.4C17.3 19.2 22.3 17.3 22.3 12C22.3 6.7 17.3 4.8 15.4 9.6L13.6 14Q12.4 17 11.45 17',
   text: 'M4 7V4H20V7M12 4V20M8 20H16',
   join: 'M3 5H7C13 5 9 12 15 12H21M3 19H7C13 19 9 12 15 12M17 8L21 12L17 16',
   format: 'M9 3Q6 3 6 6V9Q6 12 3 12Q6 12 6 15V18Q6 21 9 21M15 3Q18 3 18 6V9Q18 12 21 12Q18 12 18 15V18Q18 21 15 21M10 12H14',
@@ -62,10 +68,22 @@ const paths = {
 export function Icon({ name, size = 16, className = '' }) {
   return <svg className={'mi-icon ' + className} width={size} height={size} viewBox="0 0 24 24" aria-hidden="true"
     fill={name === 'play' || name === 'stop' ? 'currentColor' : 'none'} stroke="currentColor"
-    strokeWidth={name === 'more' ? 3.8 : 1.8} strokeLinecap="round" strokeLinejoin="round">
-    <path d={paths[name]} />
+    strokeWidth={name === 'canvas' ? 2.35 : name === 'more' ? 3.8 : 1.8} strokeLinecap="round" strokeLinejoin="round">
+    <path d={paths[name] || (name.startsWith('if') ? paths.branch : undefined)} />
   </svg>;
 }
+export function Brand({dark}) {
+  const gradient=React.useId();
+  return <svg className="mi-icon mi-brand" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">
+    <defs><linearGradient id={gradient}>
+      <stop stopColor={dark?'#5ef0cf':'#008476'}/>
+      <stop offset=".6" stopColor={dark?'#82afff':'#3268d8'}/>
+      <stop offset="1" stopColor={dark?'#c5a2ff':'#8150d5'}/>
+    </linearGradient></defs>
+    <path d={paths.canvas} fill="none" stroke={'url(#'+gradient+')'} strokeWidth="2.35" strokeLinecap="round" strokeLinejoin="round"/>
+  </svg>;
+}
+
 export function Button({ icon, label, children, className = '', size, ...props }) {
   return <button type="button" aria-label={label} title={label}
     className={'mi-btn ' + (!children ? 'mi-square ' : '') + className} {...props}>

@@ -45,6 +45,10 @@ test('assistant tools and skills are session-bound, return lossless JSON and nev
   assert.equal((await call('inspect')).total,0);
   const tools=await call('nodes',{});
   assert.deepEqual(JSON.parse(JSON.stringify(tools)),tools);
+  assert.ok(tools.nodes.every(n=>!n.role.endsWith('Value')));
+  assert.equal(tools.nodes.find(n=>n.role==='and').operator,'&&');
+  assert.equal(tools.nodes.find(n=>n.role==='sum').extraPorts.join(''),'cdefghijklmnopqrstuvwxyz');
+  assert.equal(tools.nodes.find(n=>n.role==='not').fields.length,1);
   assert.ok(tools.nodes.find(n=>n.role==='writeText' && n.run==='llm'));
   assert.equal(tools.nodes.find(n=>n.role==='compare').localInput.max,2);
   assert.ok(tools.nodes.find(n=>n.role==='branch').fields.find(f=>f.port==='take' && !f.wire));
@@ -126,8 +130,11 @@ test('fixed sizes, preset locks and cycles are checked at the graph and workflow
   assert.throws(()=>compileWorkflow({nodes:[intro,{...still,prompt:'also'}],edges:[edge('intro','img')]},base,catalog));
   assert.throws(()=>compileWorkflow({nodes:[{...intro,role:'join'}],edges:[edge('intro','intro','part:0')]},base,catalog));
   assert.throws(()=>compileWorkflow({nodes:[still,{...scene,model:'clip-text'}],edges:[edge('img','movie')]},base,catalog));
-  const wired=compileWorkflow({nodes:[{...intro,prompt:'1024x1024'},fixed],edges:[edge('intro','img','size')]},base,catalog);
-  wired.nodes[0].prompt='1000x1000';
+  assert.throws(()=>compileWorkflow({nodes:[{...intro,prompt:'1024x1024'},fixed],edges:[edge('intro','img','size')]},base,catalog));
+  const size={id:'dimensions',kind:'enum',role:'ifEnum',binding:{kind:'image',providerId:'photo',model:'dall-e-3',port:'size'},
+    fields:[{port:'b',value:'1024x1024'}]};
+  const wired=compileWorkflow({nodes:[size,fixed],edges:[edge('dimensions','img','size')]},base,catalog);
+  wired.nodes[0].params.b='1000x1000';
   const index=inspect(wired,catalog);
   assert.equal(index.invalid.get(wired.edges[0].id),'badOption');
   assert.throws(()=>planRun(wired,catalog,[wired.nodes[1].id]),{code:'badOption'});

@@ -1,3 +1,9 @@
+/* The host owns the composer even before the canvas mounts. Hide only
+   this conversation's seat, keeping the editor and its draft alive. */
+[data-conversation-scroll]:has(.mi-root[data-mi-reading]) > [data-composer-seat] {
+  display:none!important;
+}
+
 /* The native modal is in the top layer. Keep the decision controls in
    reach even when the DSH conversation itself has a horizontal scrollbar. */
 .mi-root dialog.mi-terms {
@@ -17,7 +23,7 @@
 .mi-root .mi-terms h3 { font-size:14px; font-weight:600; margin:14px 0 4px }
 .mi-root .mi-terms strong { display:block; text-wrap:pretty; margin-bottom:2px }
 .mi-root .mi-terms strong, .mi-root .mi-terms [role=alert] { color:var(--terms-red); font-weight:650 }
-.mi-root .mi-terms .mi-terms-example { margin-top:5px; color:var(--muted) }
+.mi-root .mi-terms .mi-terms-example { margin-top:5px }
 .mi-root .mi-terms .mi-terms-contact { border-top:1px solid var(--edge); margin-top:14px; padding-top:10px }
 .mi-root .mi-terms a { cursor:pointer; color:var(--primary); font-weight:500 }
 .mi-root .mi-terms a { text-decoration:underline; white-space:nowrap }

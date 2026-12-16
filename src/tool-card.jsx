@@ -1,22 +1,60 @@
 import React from 'react';
-import { MAX_PROMPT, output } from '../lib/graph.js';
-import { multiple, specFor } from '../lib/tools.js';
-import { toolValue, wireAt } from '../lib/fields.js';
+import { bindEnum, MAX_PROMPT, output } from '../lib/graph.js';
+import { activeInput, multiple, specFor } from '../lib/tools.js';
+import { sameBinding, toolValue, wireAt } from '../lib/fields.js';
 import { mediaInputs } from './media.js';
 import { Button, Icon } from './icons.jsx';
+import { OPERANDS } from '../lib/operators.js';
+import { Checkbox } from './checkbox.jsx';
 
-const optionLabel=(v,t)=>['cover','contain','stretch','min','max'].includes(v)?t(v):v.toUpperCase();
+const optionLabel=(v,t)=>['cover','contain','stretch'].includes(v)?t(v):v.toUpperCase();
+
+export function OperandButtons({ui,node,spec}) {
+  if(!spec.variadic) return null;
+  const {t,editor}=ui;
+  const count=spec.inputs.length;
+  const connected=!!wireAt(editor.graph,node.id,spec.inputs.at(-1).key);
+  const append=ui.link?.pin.side==='out';
+  return <>
+    {count>2 && <Button icon="minus" className="mi-remove-operand" label={t('removePart')} size={14}
+      disabled={editor.locked || connected} onClick={()=>editor.changeOperands(node.id,-1)}/>}
+    <Button icon="add" className="mi-add-operand" label={t('addOperand')} size={15}
+      disabled={editor.locked || count>=OPERANDS.length} onClick={()=>append ?
+        ui.keyboardLink({id:node.id,side:'in',append:true}) : editor.changeOperands(node.id,1)}/>
+  </>;
+}
+
+function EnumTarget({ui,node,entry}) {
+  const {editor,t,language}=ui;
+  const entries=editor.graph.enums;
+  const param=field=>field.key===undefined?t(field.port==='imageMode'?'mode':field.port):
+    (language==='zh' && field.labelZh) || field.label || field.key;
+  const label=({model,field})=>[model.providerName || model.providerId,model.name || model.model,param(field)].join(' / ');
+  const linked=editor.graph.outgoing.get(node.id).length || editor.graph.incoming.get(node.id).some(e=>e.kind==='enum');
+  const name=entry ? label(entry) : node.binding ? [node.binding.providerId,node.binding.model,node.binding.port].join(' / ') : t('missingEnum');
+  const picker=!linked && <select aria-label={t('enumTarget')} value={entries.indexOf(entry)}
+      disabled={editor.locked || !entries.length} onChange={e=>{
+        const next=bindEnum({...node,params:{...node.params}},entries[Number(e.target.value)]);
+        editor.patch(node.id,{binding:next.binding,params:next.params});
+      }}>
+      {!entry && <option value="-1" disabled>{name}</option>}
+      {entries.map((item,i)=><option key={i} value={i}>{label(item)}</option>)}
+    </select>;
+  return <div className="mi-enum-target mi-field-line" title={name}>{picker || <div>{name}</div>}</div>;
+}
 const examples={list:'listExample',table:'tableExample',pickJson:'jsonExample',writeText:'instructionExample'};
 
-function ToolField({ui,node,data,field}) {
+function ToolField({ui,node,data,field,entry}) {
   const {editor,t}=ui;
   const {key,label,height,multiline,min,max,step,choices}=field;
   const linked=!!wireAt(editor.graph,node.id,key);
+  const inactive=!activeInput(node,key,data.values.condition);
   const disabled=editor.locked || linked;
   const invalid=data.invalid.includes(key);
   const value=data.values[key];
   const set=v=>editor.patch(node.id,{params:{...node.params,[key]:v}},node.id+':'+key);
-  const props={'aria-label':t(label),'data-param':key,disabled,value,onChange:e=>set(e.target.value)};
+  const name=field.letter?t(label)+' '+field.letter:t(label);
+  const props={'aria-label':name,'data-param':key,disabled,value,onChange:e=>set(e.target.value)};
   if(multiline) return <div className="mi-tool-area" style={{height}}>
     <div><span>{t(label)}</span>{linked && <Icon name="link" size={12}/>}
       <Button icon="expand" size={13} label={t('editText')} onClick={()=>ui.dialog('editText',node.id,{field:key})}/></div>
@@ -24,6 +62,19 @@ function ToolField({ui,node,data,field}) {
       placeholder={linked?t('linked'):node.role==='writeText' && key==='text' ? t('input') : examples[node.role]?t(examples[node.role]):t('write')}/>
   </div>;
   function input() {
+    if(field.kind==='boolean') return <Checkbox t={t} param={key} label={name} value={value} disabled={disabled}
+      compact={!!field.letter} linked={linked} onChange={v=>set(String(v))}/>;
+    if(field.kind==='enum') {
+      const target=entry?.field;
+      if(target?.custom && !target.choices?.length) return <input {...props} maxLength={24} placeholder="1024x1024"/>;
+      const list=target?.choices || [];
+      return <select {...props} disabled={disabled || !list.length}>
+        {!list.some(x=>String(x)===value) && <option value={value} disabled>{value || t('defaults')}</option>}
+        {list.map(x=><option key={String(x)} value={String(x)}>
+          {target.port==='imageMode'?t(x):String(target.labels?.[x] ?? x)}
+        </option>)}
+      </select>;
+    }
     if(choices) return <select {...props}>{choices.map(c=><option key={c} value={c}>{optionLabel(c,t)}</option>)}</select>;
     if(key==='column' && data.headers?.length && !linked) return <select {...props}>
       {Number(value)>data.headers.length && <option value={value}>{value}</option>}
@@ -37,8 +88,8 @@ function ToolField({ui,node,data,field}) {
     </>;
     return <input {...props} {...(min===undefined || linked?{maxLength:MAX_PROMPT,placeholder:key==='path'?'shots[0].title':''}:{type:'number',min,max,step})}/>;
   }
-  return <div className={'mi-field-line mi-tool-line'+(invalid?' is-broken':'')}>
-    <span title={t(label)}>{t(label)}</span>{input()}
+  return <div data-param-row={key} className={'mi-field-line mi-tool-line'+(inactive?' is-inactive':'')+(invalid?' is-broken':'')}>
+    <span title={name}>{field.letter || name}</span>{input()}
   </div>;
 }
 
@@ -88,11 +139,25 @@ export function ToolCard({ui,node,layout,Preview}) {
   const result=output(node);
   const pending=!spec.run && graph.pending.has(node.id);
   const hasText=node.kind==='text' && !!data.text;
-  const info=node.dirty && result?t('dirty'):spec.run?t(spec.run==='llm'?'defaultAI':'localOnlyTask'):
+  const entry=node.kind==='enum' && graph.enums.find(e=>sameBinding(e.binding,node.binding));
+  const resultLabel=node.kind==='boolean' && data.text ? t(data.text) : data.text;
+  if(spec.symbol) return <>
+    {layout.fields.map(field=><ToolField key={field.key} ui={ui} node={node} data={data} field={field}/>)}
+    <div className="mi-op-output" style={{top:layout.out}}>
+      {pending && <Button icon="play" label={t('process')} disabled={editor.locked || !!issue} size={13}
+        onClick={()=>ui.run([node.id])}/>}
+      <output className="mi-scalar-result" aria-label={t('output')} title={resultLabel}>{pending?'…':resultLabel || '—'}</output>
+    </div>
+    {issue && <div className="mi-issue" role="status" title={t(issue)}>
+      <Icon name="warning" size={14}/><span>{t(issue)}</span>
+    </div>}
+  </>;
+  const info=node.kind!=='text' && !spec.run ? resultLabel : node.dirty && result?t('dirty'):spec.run?t(spec.run==='llm'?'defaultAI':'localOnlyTask'):
     data.text.length+' / '+MAX_PROMPT;
   return <>
-    {!spec.media && <span className="mi-tool-hint">{t(spec.group)}</span>}
-    {layout.fields.map(field=><ToolField key={field.key} ui={ui} node={node} data={data} field={field}/>)}
+    {!spec.media && !spec.conditional && <span className="mi-tool-hint">{t(spec.group)}</span>}
+    {node.kind==='enum' && <EnumTarget ui={ui} node={node} entry={entry}/>}
+    {layout.fields.map(field=><ToolField key={field.key} entry={entry} ui={ui} node={node} data={data} field={field}/>)}
     {node.role==='compare' ? <Wipe ui={ui} node={node}/> : node.kind==='text' ?
       node.role!=='document' && <TextResult ui={ui} node={node} text={data.text}/> :
       result && <Preview ui={ui} node={node} asset={result}/>}
@@ -109,7 +174,9 @@ export function ToolCard({ui,node,layout,Preview}) {
         }}/>
         <Button icon="download" size={14} label={t('download')} onClick={()=>downloadText(node,data.text)}/>
       </>}
-      <span className="mi-meta" title={info}>{info}</span>
+      {node.kind!=='text' && !spec.run ?
+        <output className="mi-scalar-result" title={info}>{t('output')} · {pending?'…':info || '—'}</output> :
+        <span className="mi-meta" title={info}>{info}</span>}
       {multiple(node) && !pending && <Button icon="list" size={14} className="mi-expand-batch" label={t('expandRows')}
         disabled={editor.locked || !data.items?.length} onClick={()=>ui.batch(node.id)}>{t('expandRows')}</Button>}
       {(spec.run || pending) && <Button icon={running?'stop':'play'} size={13} label={t(running?'stop':'process')}

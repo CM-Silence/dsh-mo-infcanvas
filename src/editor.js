@@ -1,16 +1,17 @@
 import {
-  createNode, connectionIssue, descendants, emptyBoard, fixed, generating, inspect, initialPreset, inputFor, MAX_NODES,
+  bindEnum, createNode, connectionIssue, conversionFor, descendants, emptyBoard, fixed, generating, inspect, initialPreset, inputFor, MAX_NODES,
   modelForLink, modelPatch, output, planRun, preferredModel, presetOf, readBoard, requestFor, uid
 } from '../lib/graph.js';
-import { activeInput, executes, firstPort, multiple, specFor } from '../lib/tools.js';
+import { activeInput, executes, firstPort, multiple, resizeOperands, specFor } from '../lib/tools.js';
+import { OPERANDS } from '../lib/operators.js';
 import { MAX_FRAMES } from '../lib/frames.js';
 import { runLocal } from './media.js';
 import { accommodate, append, duplicateFragment, expandRows, framed, members, resizeFrame, tidyBoard } from './sections.js';
-import { combining, partKey, portOf, toolValue } from '../lib/fields.js';
+import { combining, enumEntries, sameBinding, fieldValue, partKey, portOf, toolValue } from '../lib/fields.js';
 import { canvasApi } from './api.js';
 import { jobTicket, waitForResult } from './jobs.js';
 import { validateAdditions } from '../lib/workflows.js';
-import { arrange, bounds, fit, freeSpot, WIDTH } from './layout.js';
+import { arrange, bounds, conversionSpot, fit, freeSpot, WIDTH } from './layout.js';
 
 const blankCatalog = { models: [], presets: {}, active: {} };
 const applyNodes = (board, fn) => ({ ...board, nodes: board.nodes.map(fn) });
@@ -18,7 +19,12 @@ function dirtyFrom(board, ids) {
   const links = new Map(board.nodes.map(n => [n.id, []]));
   for (const e of board.edges) links.get(e.from).push(e);
   const nodes=new Map(board.nodes.map(n=>[n.id,n]));
-  const changed = descendants(links, ids, e=>!activeInput(nodes.get(e.to),portOf(e)));
+  const index={nodes,incoming:new Map(board.nodes.map(n=>[n.id,[]])),tools:new Map(),text:new Map()};
+  for(const e of board.edges) index.incoming.get(e.to).push(e);
+  const changed = descendants(links,ids,e=>{
+    const target=nodes.get(e.to);
+    return !activeInput(target,portOf(e),specFor(target)?.conditional ? toolValue(index,target).values.condition : undefined);
+  });
   return applyNodes(board, n => changed.has(n.id) && output(n) && executes(n) ? { ...n, dirty: true } : n);
 }
 
@@ -31,7 +37,7 @@ export class Editor {
     this.past = [];
     this.future = [];
     this.state = {
-      board: emptyBoard(), catalog: blankCatalog, gate: 'loading', selected: [], wire: null, frame:null,
+      board: emptyBoard(), catalog: blankCatalog, gate: 'loading', selected: [], wire: null, frame:null, selectedFrames:[],
       saving: '', progress: null, toast: null, error: null
     };
     this.saved = this.state.board;
@@ -78,7 +84,7 @@ export class Editor {
         this.revision = data.revision;
         this.saved = readBoard(data.board);
         this.ready = true;
-        this.set({ board: this.saved, selected: [], wire: null, frame:null, saving: 'saved' });
+        this.set({ board: this.saved, selected: [], wire: null, frame:null, selectedFrames:[], saving: 'saved' });
       }
       this.set({ gate: '', catalog });
       if (this.resume()) return;
@@ -147,7 +153,7 @@ export class Editor {
     this.queueSave();
   }
   checkpoint() {
-    return { board: this.board, selected: this.state.selected, wire: this.state.wire, frame:this.state.frame };
+    return { board: this.board, selected: this.state.selected, wire: this.state.wire, frame:this.state.frame, selectedFrames:this.state.selectedFrames };
   }
   history(redo = false) {
     if (this.locked) return;
@@ -155,18 +161,20 @@ export class Editor {
     if (!stack.length) return;
     (redo ? this.past : this.future).push(this.checkpoint());
     this.group = undefined;
-    const { board, selected, wire, frame } = stack.pop();
-    this.set({ board: { ...board, view: this.board.view }, selected, wire, frame, error: null });
+    const { board, selected, wire, frame, selectedFrames } = stack.pop();
+    this.set({ board: { ...board, view: this.board.view }, selected, wire, frame, selectedFrames, error: null });
     this.queueSave();
   }
-  select(ids, wire = null, frame = null) { this.set({ selected: ids, wire, frame }); }
+  select(ids, wire = null, frame = null, selectedFrames = frame ? [frame] : []) {
+    this.set({ selected: ids, wire, frame:selectedFrames[0] || null, selectedFrames });
+  }
   selectFrame(id) { this.select([],null,id); }
   contents(id=this.state.frame) {
     const f=this.getFrame(id);
     return f ? members(this.board,f,this.graph) : {nodes:[],frames:[]};
   }
   addFrame(at,title,group) {
-    const frame=framed(this.board,this.state.selected,this.graph,at,title);
+    const frame=framed(this.board,this.state.selected,this.graph,at,title,this.state.selectedFrames);
     if(this.change({...this.board,frames:[...(this.board.frames||[]),frame]},true,group)) {
       this.selectFrame(frame.id);
       return frame;
@@ -176,13 +184,24 @@ export class Editor {
     const frames=this.board.frames.map(f=>f.id===id?{...f,...patch}:f);
     this.change({...this.board,frames},true,group);
   }
+  // Capture members at pointer-down so dragging across another group never picks it up.
+  selectionIds() {
+    const ids=new Set([...this.state.selected,...this.state.selectedFrames]);
+    for(const id of this.state.selectedFrames) {
+      const {nodes,frames}=this.contents(id);
+      for(const n of [...nodes,...frames]) ids.add(n.id);
+    }
+    return ids;
+  }
+  moveSelection(dx,dy,group,ids=this.selectionIds()) {
+    const move=n=>ids.has(n.id) ? {...n,x:n.x+dx,y:n.y+dy} : n;
+    this.change({...this.board,frames:this.board.frames.map(move),nodes:this.board.nodes.map(move)},true,group);
+  }
   dragFrame(id,dx,dy,group,contents=this.contents(id),resize=false) {
     const frame=this.getFrame(id);
     if(!frame) return;
     if(resize) return this.patchFrame(id,resizeFrame(frame,dx,dy),group);
-    const ids=new Set([id,...contents.nodes.map(n=>n.id),...contents.frames.map(f=>f.id)]);
-    const move=n=>ids.has(n.id) ? {...n,x:n.x+dx,y:n.y+dy} : n;
-    this.change({...this.board,frames:this.board.frames.map(move),nodes:this.board.nodes.map(move)},true,group);
+    this.moveSelection(dx,dy,group,new Set([id,...contents.nodes.map(n=>n.id),...contents.frames.map(f=>f.id)]));
   }
   expand(id,rect) {
     const node=this.getNode(id);
@@ -216,6 +235,15 @@ export class Editor {
     const board = applyNodes(this.board, n => n.id === id ? { ...n, ...patch } : n);
     this.change(Object.keys(patch).every(k => ['title','expanded'].includes(k)) ? board : dirtyFrom(board, [id]), true, group);
   }
+  changeOperands(id,delta) {
+    const node=this.getNode(id);
+    const spec=specFor(node);
+    if(this.locked || !spec?.variadic || Math.abs(delta)!==1) return;
+    const count=spec.inputs.length+delta;
+    if(count<2 || count>OPERANDS.length) return;
+    if(delta<0 && this.graph.incoming.get(id).some(e=>portOf(e)===OPERANDS[count])) return;
+    this.patch(id,{params:resizeOperands(node,count)});
+  }
   addDraft(draft, rect) {
     if (this.locked || !draft) return false;
     try {
@@ -245,6 +273,14 @@ export class Editor {
     const node = { ...createNode(kind, role, freeSpot(this.board.nodes, position), this.catalog), ...values };
     let board = { ...this.board, nodes: [...this.board.nodes, node] };
     if (pin) {
+      if(node.kind==='enum' && pin.kind==='enum') {
+        const parent=this.getNode(pin.id);
+        const binding=pin.side==='in' ? inputFor(parent,pin.kind,this.catalog,pin.port,this.graph)?.binding : parent.binding;
+        const entry=enumEntries(this.catalog).find(e=>sameBinding(e.binding,binding));
+        if(!entry) return this.notify('missingEnum',{error:true});
+        const initial=generating(parent) ? fieldValue(parent,entry.field) : pin.side==='in' ? parent.params[pin.port] : toolValue(this.graph,parent).text;
+        bindEnum(node,entry,initial);
+      }
       if (pin.side === 'out' && generating(node)) {
         const source = this.getNode(pin.id);
         const model = source && modelForLink(this.catalog, kind, source);
@@ -254,7 +290,7 @@ export class Editor {
       }
       const from = pin.side === 'out' ? pin.id : node.id;
       const to = pin.side === 'in' ? pin.id : node.id;
-      const port = pin.side === 'in' ? pin.port || pin.kind : combining(node) ? partKey(0) : specFor(node) ? firstPort(specFor(node),pin.kind) : pin.kind;
+      const port = pin.side === 'in' ? pin.port || pin.kind : combining(node) ? partKey(0) : specFor(node) ? firstPort(specFor(node),pin.kind) : pin.kind==='enum' ? this.getNode(pin.id).binding.port : pin.kind;
       const issue = connectionIssue(inspect(board, this.catalog), this.catalog, from, to, pin.kind, port);
       if (issue) { this.notify(issue, { error: true }); return; }
       board = dirtyFrom({ ...board, edges: [...board.edges, { id: uid(), from, to, kind: pin.kind, port }] }, [to]);
@@ -262,14 +298,35 @@ export class Editor {
     if (this.change(board)) { this.select([node.id]); return node; }
   }
   link(first, last) {
-    if (first.side === last.side || first.kind !== last.kind) return this.notify('wrongType', { error: true });
-    const [from, to] = first.side === 'out' ? [first.id, last.id] : [last.id, first.id];
-    const kind = first.kind;
-    const port = (first.side === 'in' ? first.port : last.port) || kind;
-    const issue = connectionIssue(this.graph, this.catalog, from, to, kind, port);
-    if (issue) return this.notify(issue, { error: true });
-    const edge = { id: uid(), from, to, kind, port };
-    if (this.change(dirtyFrom({ ...this.board, edges: [...this.board.edges, edge] }, [to]))) this.select([to]);
+    if (first.side===last.side) return this.notify('wrongType',{error:true});
+    const [out,input]=first.side==='out'?[first,last]:[last,first];
+    const to=input.id, from=out.id;
+    let {kind,port=kind}=input;
+    let nodes=this.board.nodes, graph=this.graph;
+    if(input.append) {
+      const target=graph.nodes.get(to), spec=specFor(target);
+      if(!spec?.variadic || spec.inputs.length>=OPERANDS.length || this.locked) return;
+      const count=spec.inputs.length+1;
+      kind=spec.inputs[0].kind;
+      port=OPERANDS[count-1];
+      nodes=nodes.map(n=>n!==target ? n : {...n,params:resizeOperands(n,count)});
+      // Only commit the extra input with its wire, once validation succeeds.
+      graph=inspect({...this.board,nodes},this.catalog);
+    }
+    const issue=connectionIssue(graph,this.catalog,from,to,kind,port,true);
+    if(issue) return this.notify(issue,{error:true});
+    const edges=[...this.board.edges];
+    const source=graph.nodes.get(from);
+    const role=conversionFor(graph,from,to,kind);
+    let origin=source;
+    if(role) {
+      const at=conversionSpot(graph,source,graph.nodes.get(to),port);
+      origin=createNode(kind,role,at,this.catalog);
+      nodes=[...nodes,origin];
+      edges.push({id:uid(),from,to:origin.id,kind:source.kind,port:specFor(origin).inputs[0].key});
+    }
+    edges.push({id:uid(),from:origin.id,to,kind,port});
+    if(this.change(dirtyFrom({...this.board,nodes,edges},[to]))) this.select([to]);
   }
   edgesFor({id,side,port,kind}) {
     return side === 'out' ? this.graph.outgoing.get(id) || [] :
@@ -280,14 +337,20 @@ export class Editor {
     if (wires.length) this.remove([], wires);
   }
   remove(ids = this.state.selected, wire = this.state.wire) {
-    if (!ids.length && !wire) {
-      if(this.state.frame && this.change({...this.board,frames:this.board.frames.filter(f=>f.id!==this.state.frame)})) this.select([]);
-      return;
-    }
+    const frames = wire ? this.board.frames : this.board.frames.filter(f=>!this.state.selectedFrames.includes(f.id));
+    if (!ids.length && !wire && frames.length===this.board.frames.length) return;
     const removed = new Set(Array.isArray(wire) ? wire : [wire]);
-    const edges = this.board.edges.filter(e => !removed.has(e.id) && !ids.includes(e.from) && !ids.includes(e.to));
-    const dropped = this.board.edges.filter(e => !edges.includes(e));
-    const board = { ...this.board, nodes: this.board.nodes.filter(n => !ids.includes(n.id)), edges };
+    // A conversion belongs to its link. Unplugging it should not strand a
+    // half-connected adapter, or tear down another consumer of its output.
+    const deleted=new Set(ids);
+    const lost=e=>removed.has(e.id) || deleted.has(e.from) || deleted.has(e.to);
+    for(const node of this.board.nodes) if(specFor(node)?.auto) {
+      const inputs=this.graph.incoming.get(node.id), outputs=this.graph.outgoing.get(node.id);
+      if(inputs.some(lost) || outputs.length && outputs.every(lost)) deleted.add(node.id);
+    }
+    const dropped=this.board.edges.filter(lost);
+    const edges=this.board.edges.filter(e=>!lost(e));
+    const board = { ...this.board, frames, nodes: this.board.nodes.filter(n => !deleted.has(n.id)), edges };
     if (this.change(dirtyFrom(board, dropped.map(e => e.to)))) this.select([]);
   }
   reorder(id, direction) {
@@ -301,13 +364,12 @@ export class Editor {
     this.change(dirtyFrom({ ...this.board, edges }, [current.to]));
   }
   selection() {
-    const frame=this.getFrame(), contents=this.contents();
-    const selected = new Set(frame ? contents.nodes.map(n=>n.id) : this.state.selected);
-    if (!selected.size && !frame) return;
+    const selected=this.selectionIds();
+    if (!selected.size) return;
     return {
       nodes: this.board.nodes.filter(n => selected.has(n.id)),
       edges: this.board.edges.filter(e => selected.has(e.from) && selected.has(e.to)),
-      frames:frame ? [frame,...contents.frames] : []
+      frames:this.board.frames.filter(f=>selected.has(f.id))
     };
   }
   copy() {

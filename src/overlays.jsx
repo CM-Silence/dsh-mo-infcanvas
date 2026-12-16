@@ -1,11 +1,11 @@
 import React from 'react';
-import { findModel, fixed, generating, MAX_PROMPT, MEDIA, modelPatch, presetOf, TYPES } from '../lib/graph.js';
+import { findModel, fixed, generating, MAX_PROMPT, MEDIA, modelPatch, presetOf, KINDS, TYPES } from '../lib/graph.js';
 import { specFor } from '../lib/tools.js';
 import { AddMenu } from './add-menu.jsx';
 import { RecipeList } from './examples.jsx';
 import { FrameForm } from './frame.jsx';
 import { downloadText, Wipe } from './tool-card.jsx';
-import { portOf, toolValue, resolvedFields, textAt, wireAt } from '../lib/fields.js';
+import { fieldPatch, fieldValue, portOf, toolValue, resolvedFields, textAt, wireAt } from '../lib/fields.js';
 import { Field, fieldLabel, labelOf, Player } from './cards.jsx';
 import { Button, Icon } from './icons.jsx';
 
@@ -162,7 +162,7 @@ function InputOrder({ui,node,model,incoming}) {
       const siblings = incoming.filter(other => portOf(other) === portOf(e));
       const index = siblings.indexOf(e);
       const slot = model?.inputs[e.kind]?.slots?.[index];
-      const role = node.role==='compare' && e.kind==='image' ? (index?'B':'A') : e.kind === 'text' ? portOf(e) === 'text' ? t('prompt') : portOf(e).replace(/^option:/,'') : index + 1;
+      const role = node.role==='compare' && e.kind==='image' ? (index?'B':'A') : !MEDIA.includes(e.kind) ? portOf(e) === 'text' ? t('prompt') : portOf(e).replace(/^option:/,'') : index + 1;
       const label = [role,slot,labelOf(editor.getNode(e.from),t)].filter(Boolean).join(' · ');
       return <div className={'mi-ref-row' + (editor.graph.invalid.has(e.id) ? ' is-broken' : '')} key={e.id} data-kind={e.kind}>
         <Icon name={e.kind}/><span title={label}>{label}</span>
@@ -282,7 +282,7 @@ function Refine({ ui, node, close }) {
 
 function Help({ t }) {
   return <>
-    <div className="mi-legend">{TYPES.map(k => <span key={k} data-kind={k}><i/>{t(k)}</span>)}</div>
+    <div className="mi-legend">{KINDS.map(k => <span key={k} data-kind={k}><i/>{t(k)}</span>)}</div>
     <p>{t('linkHint')}</p><p className="mi-problem">{t('redHint')}</p>
     <p className="mi-detail">{t('categoryHint')}</p>
     <p className="mi-detail mi-use-hint"><Icon name="warning" size={15}/>{t('useHint')}</p>
@@ -315,6 +315,19 @@ function TextDialog({ui,node,field,close}) {
   </>;
 }
 
+function NegativeEditor({ui,node,field,close}) {
+  const {editor,t}=ui;
+  const [draft,setDraft]=React.useState(()=>textAt(editor.graph,node.id,field.port,fieldValue(node,field)));
+  const locked=editor.locked || !!wireAt(editor.graph,node.id,field.port);
+  return <>
+    <textarea className="mi-long-prompt" autoFocus aria-label={fieldLabel(field,ui)} readOnly={locked}
+      maxLength={Math.min(MAX_PROMPT,field.maxLength || MAX_PROMPT)} value={draft} onChange={e=>setDraft(e.target.value)}/>
+    {!locked && <footer><Button className="mi-primary" label={t('apply')} onClick={()=>{
+      editor.patch(node.id,fieldPatch(node,field,draft)); close();
+    }}>{t('apply')}</Button></footer>}
+  </>;
+}
+
 export function Dialog({ ui, modal, close }) {
   const { t, editor } = ui;
   const { kind, id, confirm, items } = modal;
@@ -338,11 +351,12 @@ export function Dialog({ ui, modal, close }) {
         <Button icon="close" label={t('close')} onClick={close}/></header>
       {kind === 'shortcuts' && <Help t={t}/>}
       {kind === 'ai' && <Refine ui={ui} node={node} close={close}/>}
+      {kind === 'negative' && <NegativeEditor ui={ui} node={node} field={modal.field} close={close}/>}
       {kind === 'openPrompt' && <PromptEditor ui={ui} node={node} close={close}/>}
       {kind==='examples' && <RecipeList ui={ui} close={close}/>}
       {kind==='editFrame' && <FrameForm ui={ui} id={id} close={close} group={modal.group}/>}
       {kind==='compare' && <Wipe ui={ui} node={node}/>}
-      {kind==='order' && <InputOrder ui={ui} node={node} incoming={editor.graph.incoming.get(id).filter(e=>e.kind!=='text')}/>}
+      {kind==='order' && <InputOrder ui={ui} node={node} incoming={editor.graph.incoming.get(id).filter(e=>MEDIA.includes(e.kind))}/>}
       {['editText','textResult'].includes(kind) && <TextDialog ui={ui} node={node} field={modal.field} close={close}/>}
       {kind === 'settings' && <Settings ui={ui} node={node} close={close}/>}
       {kind === 'rename' && <form onSubmit={e => { e.preventDefault(); editor.patch(id, { title: name.trim() }); close(); }}>

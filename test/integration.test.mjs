@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fixture, imageModel, blockedModel, assetModel, png, video } from '../scripts/fixture.mjs';
-import { emptyBoard } from '../lib/graph.js';
+import { emptyBoard, inspect, requestFor } from '../lib/graph.js';
+import { compileWorkflow } from '../lib/workflows.js';
 
 test('installed Anything and InfCanvas share credentials, capabilities, generation, private files and DSH AI', async t => {
   const f = await fixture({acknowledged:true});
@@ -152,6 +153,23 @@ test('installed Anything and InfCanvas share credentials, capabilities, generati
     const fixed = await job({ ...base, presetId: 'fixed', prompt: '' });
     assert.equal(fixed.state, 'done');
     assert.equal(f.calls.at(-1).body.prompt, 'Exact words.');
+  });
+  await t.test('numeric and boolean operation results reach Anything with their native types',async () => {
+    const catalog = await json('catalog');
+    const graph = compileWorkflow({
+      nodes:[
+        {id:'speed',kind:'number',role:'sum',fields:[{port:'a',value:'10'},{port:'b',value:'5'},{port:'c',value:'15'}]},
+        {id:'wide',kind:'boolean',role:'not',fields:[{port:'a',value:'true'}]},
+        {id:'video',kind:'video',providerId:'clip',model:'clip-rich',prompt:'Dawn'}
+      ],
+      edges:[{from:'speed',to:'video',port:'option:fps'},{from:'wide',to:'video',port:'option:wide'}]
+    },emptyBoard(),catalog);
+    const request = requestFor(graph.nodes.find(n=>n.kind==='video'),inspect(graph,catalog));
+    assert.deepEqual(request.options,{fps:30,wide:false});
+    const result = await job(request);
+    assert.equal(result.state,'done',JSON.stringify(result));
+    assert.equal(f.calls.at(-1).body.fps,30);
+    assert.equal(f.calls.at(-1).body.wide,false);
   });
   await t.test('owner overrides use the model schema, including typed request parameters, without enabling hidden inputs', async () => {
     const clip = { ...base, kind:'video', providerId:'clip', model:'clip-rich' };

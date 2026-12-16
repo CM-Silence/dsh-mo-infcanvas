@@ -1,6 +1,6 @@
 {
   "name": "dsh-mo-infcanvas",
-  "version": "0.4.1",
+  "version": "0.6.0",
   "description": "InfCanvas for DeepSeek Harness with text, data, local media tools and dsh-mo-anything generation",
   "license": "Apache-2.0",
   "author": "CM-Silence",

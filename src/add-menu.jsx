@@ -2,9 +2,15 @@ import React from 'react';
 import { Icon } from './icons.jsx';
 import { nodeGroups, placeMenu, searchRows } from './node-menu.js';
 
+// DSH may wrap the view with display:contents. Its zero-size slot isn't
+// the viewport. Only the conversation's scroll container clips the board.
+function viewport(root) {
+  const page = root.closest('[data-mi-view],.mi-page') || root.parentElement;
+  return page?.clientWidth && page.clientHeight ? page : root;
+}
 function visibleArea(root) {
   const box = root.getBoundingClientRect();
-  const page = root.parentElement;
+  const page = viewport(root);
   const clip = page.getBoundingClientRect();
   const left = Math.max(box.left, clip.left, 0);
   const top = Math.max(box.top, clip.top, 0);
@@ -49,7 +55,7 @@ export function AddMenu({ui,menu}) {
 
   React.useLayoutEffect(() => {
     const root = ref.current.parentElement;
-    const page = root.parentElement;
+    const page = viewport(root);
     const height = ref.current.offsetHeight;
     const update = () => setLayout(placeMenu(menu,visibleArea(root),height));
     update();
@@ -68,7 +74,8 @@ export function AddMenu({ui,menu}) {
 
   React.useLayoutEffect(() => {
     if (!group || compact) return;
-    const row = parentItem(active).getBoundingClientRect();
+    const row = parentItem(active)?.getBoundingClientRect();
+    if (!row || !child.current) return;
     const origin = ref.current.getBoundingClientRect();
     const area = visibleArea(ref.current.parentElement);
     const min = area.top + 6 - layout.top;
@@ -141,7 +148,8 @@ export function AddMenu({ui,menu}) {
         if (row.run) row.run();
         else ui.create(row.kind,row.role,at,pin);
       }}>
-      <Icon name={row.icon} size={16}/><span>{label}</span>{row.hint && <kbd>{row.hint}</kbd>}
+      {row.symbol ? <i className="mi-op-symbol" aria-hidden="true">{row.symbol}</i> : <Icon name={row.icon} size={16}/>}
+      <span>{label}</span>{row.hint && <kbd>{row.hint}</kbd>}
     </button>;
   }
   function category({key,icon,rows}) {

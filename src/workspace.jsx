@@ -7,12 +7,12 @@ import { makeRecipe } from './recipes.js';
 import { Frame } from './frame.jsx';
 import { portOf, toolValue } from '../lib/fields.js';
 import { Card } from './cards.jsx';
-import { Button, Icon, WelcomeArt } from './icons.jsx';
+import { Brand, Button, Icon, WelcomeArt } from './icons.jsx';
 import { Menu, Dialog } from './overlays.jsx';
 import { Assistant } from './assistant.jsx';
 import { Gate, TermsDialog } from './agreement.jsx';
 import { useGestures } from './gestures.js';
-import { bounds, center, curve, fit, gridStyle, heightOf, socketPoint, stepZoom, wireRoute, WIDTH, world, zoom } from './layout.js';
+import { bounds, center, curve, fit, gridStyle, heightOf, socketPoint, stepZoom, wireRoute, WIDTH, widthOf, world, zoom } from './layout.js';
 
 function Edges({ ui }) {
   const { editor, link, t } = ui;
@@ -22,7 +22,7 @@ function Edges({ ui }) {
   const origin = pin && nodes.has(pin.id) && socketPoint(nodes.get(pin.id), pin.side, pin.port,editor.graph);
   return <svg className="mi-wires" width="1" height="1" overflow="visible">
     {board.edges.map(e => {
-      const a = socketPoint(nodes.get(e.from), 'out', e.kind);
+      const a = socketPoint(nodes.get(e.from), 'out', e.kind,editor.graph);
       const b = socketPoint(nodes.get(e.to), 'in', portOf(e),editor.graph);
       const {x,y,path:d}=wireRoute(a,b,board.nodes,editor.graph);
       const error = invalid.get(e.id);
@@ -65,7 +65,7 @@ function MiniMap({ ui, size }) {
     onPointerMove={go} onPointerUp={() => drag.current = null} onPointerCancel={() => drag.current = null}>
     {editor.board.frames?.map(f=><rect key={f.id} x={(f.x-left)*s} y={(f.y-top)*s} width={f.width*s} height={f.height*s}
       rx="1.5" stroke={tints[f.color]} strokeWidth=".8" fill={tints[f.color]} fillOpacity=".15"/>)}
-    {nodes.map(node => <rect key={node.id} x={(node.x-left)*s} y={(node.y-top)*s} width={WIDTH*s}
+    {nodes.map(node => <rect key={node.id} x={(node.x-left)*s} y={(node.y-top)*s} width={widthOf(node)*s}
       height={heightOf(node,editor.graph)*s} rx="1.5" data-kind={node.kind} fill="var(--type)" opacity=".65" />)}
     <rect x={(viewport.x-left)*s} y={(viewport.y-top)*s} width={viewport.width*s} height={viewport.height*s}
       rx="2" stroke="var(--primary)" strokeWidth="1.2" fill="var(--primary)" fillOpacity=".1" />
@@ -78,7 +78,7 @@ function Toolbar({ ui, tool, setTool, expanded }) {
   const runKey = editor.state.frame ? 'runFrame' : selected.some(id=>generators.includes(id)) ? 'runSelected' : 'runAll';
   return <div className="mi-toolbar" role="toolbar" aria-label={t('toolbar')}>
     <div className="mi-group">
-      <Icon className="mi-brand" name="canvas" size={24}/>
+      <Brand dark={ui.dark}/>
       <button type="button" className={'mi-save ' + saving} title={t(saving || 'save')}
         onClick={() => saving === 'conflict' ? ui.dialog('reload', null, { message: 'conflict', confirm: () => editor.reload() }) : editor.save()}>
         <i/>{t(saving || 'save')}
@@ -124,6 +124,7 @@ export function Workspace({ editor, t, dark, host, attach }) {
   const root = React.useRef(null), stage = React.useRef(null);
   const [size,setSize] = React.useState({ width: 900, height: 560 });
   const [modal,setModal] = React.useState(null);
+  const [editingFrame,editFrame] = React.useState(null);
   const [menu,setMenu] = React.useState(null);
   const [tool,setTool] = React.useState('select');
   const [expanded,setExpanded] = React.useState(false);
@@ -145,7 +146,7 @@ export function Workspace({ editor, t, dark, host, attach }) {
     return { x: at.x - WIDTH/2, y: at.y - 140 };
   };
   const generators=React.useMemo(()=>{
-    if(state.frame) return editor.targets(editor.contents().nodes);
+    if(state.frame) return editor.targets(editor.selection().nodes);
     const scoped=selected.some(id=>{
       const n=editor.getNode(id);
       return executes(n) || n?.role==='branch' || editor.graph.pending.has(id);
@@ -153,7 +154,7 @@ export function Workspace({ editor, t, dark, host, attach }) {
     return scoped ? editor.selectedTargets() : editor.targets();
   },[editor.graph,board.frames,state.frame,selected]);
   const ui = {
-    t, language:t('language'), editor, dialog, closeMenu, generators,
+    t, dark, language:t('language'), editor, dialog, closeMenu, generators, editingFrame, editFrame, focus,
     openMenu(kind, anchor, id, pin) {
       const r = root.current.getBoundingClientRect();
       const a = anchor.getBoundingClientRect?.();
@@ -171,6 +172,11 @@ export function Workspace({ editor, t, dark, host, attach }) {
       setMenu({ kind: 'add', x: s.left - r.left + local.x, y: s.top - r.top + local.y, at, pin });
     },
     create(kind, role, at = createSpot(), pin) {
+      const width=widthOf({kind,role});
+      if(width!==WIDTH) {
+        if(pin?.side==='in') at={...at,x:at.x+WIDTH-width};
+        else if(!pin) at={...at,x:at.x+(WIDTH-width)/2};
+      }
       if (editor.add(kind, role, at, pin)) { setTool('select'); focus(); }
     },
     comment(at) {
@@ -178,7 +184,7 @@ export function Workspace({ editor, t, dark, host, attach }) {
       const p=world(center(rect()),editor.board.view);
       const group=Symbol();
       const frame=editor.addFrame(at||{x:p.x-265,y:p.y-170},t('frame')+' '+((editor.board.frames?.length||0)+1),group);
-      if(frame) {setTool('select');focus();dialog('editFrame',frame.id,{group});}
+      if(frame) {setTool('select');editFrame({id:frame.id,field:'title',group});}
     },
     addRecipe(key) {
       if(editor.locked) return;
@@ -218,7 +224,8 @@ export function Workspace({ editor, t, dark, host, attach }) {
     },
     fit(selection = false) {
       const current = editor.objects;
-      const list = selection && editor.getFrame() ? [editor.getFrame()] : selection && editor.state.selected.length ? current.filter(n => editor.state.selected.includes(n.id)) : current;
+      const ids = selection && editor.selectionIds();
+      const list = ids?.size ? current.filter(n=>ids.has(n.id)) : current;
       editor.view(fit(list, rect(),editor.graph));
     },
     zoom(z) { editor.view(zoom(editor.board.view,center(rect()),z)); },
@@ -231,7 +238,7 @@ export function Workspace({ editor, t, dark, host, attach }) {
     toggleExpand() { setExpanded(v => !v); },
     toggleMap() { setMap(v => !v); },
     arrange() { editor.tidy(rect()); },
-    selectAll() { editor.select(nodes.map(n => n.id)); },
+    selectAll() { editor.select(nodes.map(n=>n.id),null,null,board.frames.map(f=>f.id)); },
     duplicate() { if (editor.copy()) {editor.paste();if(editor.state.frame) ui.fit(true);} },
     cut() { if (!editor.locked) editor.cut(); },
     exportBoard(selection=false) {
@@ -250,7 +257,7 @@ export function Workspace({ editor, t, dark, host, attach }) {
   const gestures = useGestures(ui, stage, tool, setTool, modal, menu, expanded);
   Object.assign(ui, { link: gestures.link, keyboardLink: gestures.keyboardLink });
   const interacting = React.useRef(false);
-  interacting.current = !!(modal || menu || gestures.link || gestures.moving);
+  interacting.current = !!(editingFrame || modal || menu || gestures.link || gestures.moving);
   React.useEffect(() => {
     if (gate) { setExpanded(false); setMenu(null); setModal(null); }
   }, [gate]);
@@ -297,11 +304,12 @@ export function Workspace({ editor, t, dark, host, attach }) {
       moving={moving?.includes(node.id)} number={i + 1}/>),
     [editor.graph, state.progress, state.error, selected, moving, link?.pin, ui.language, gate]);
   const frames=React.useMemo(()=>[...(board.frames||[])].sort((a,b)=>b.width*b.height-a.width*a.height).map(f=>
-    <Frame key={f.id} ui={ui} frame={f} selected={state.frame===f.id}/>),
-    [editor.graph,board.frames,state.frame,state.progress,gate,ui.language]);
+    <Frame key={f.id} ui={ui} frame={f} selected={state.selectedFrames.includes(f.id)}/>),
+    [editor.graph,board.frames,state.selectedFrames,state.progress,gate,ui.language,editingFrame]);
   const wires = React.useMemo(() => <Edges ui={ui}/>,[editor.graph, state.wire, link, ui.language]);
+  const reading = modal?.kind === 'termsTitle';
   const body = <section className={'mi-root' + (expanded && !host ? ' mi-expanded' : '')} data-theme={dark ? 'dark' : 'light'}
-      ref={root} aria-label={t('tab')} {...gestures.rootEvents}>
+      ref={root} data-mi-reading={reading || undefined} aria-label={t('tab')} {...gestures.rootEvents}>
     {gate ? <Gate code={gate} retry={()=>editor.refresh()} t={t}/> : <>
       <Toolbar ui={ui} tool={tool} setTool={setTool} expanded={expanded}/>
       <div className="mi-content-area">
@@ -364,10 +372,10 @@ export function Workspace({ editor, t, dark, host, attach }) {
         } catch { editor.notify('badGraph', { error: true }); }
       }}/>
       {menu && <Menu key={menu.kind + (menu.id || '')} ui={ui} menu={menu}/>}
-      {modal?.kind === 'termsTitle' ? <TermsDialog t={t} close={()=>{setModal(null);focus();}}/> :
+      {reading ? <TermsDialog t={t} close={()=>{setModal(null);focus();}}/> :
         modal && <Dialog ui={ui} modal={modal} close={() => { setModal(null); focus(); }}/>}
     </>}
   </section>;
   if (!host) return expanded ? createPortal(<div className="mi-page">{body}</div>, document.body) : body;
-  return <>{body}<Assistant {...{host, attach, root, editor, t, expanded, stage, gate:!!gate}}/></>;
+  return <>{body}<Assistant {...{host, attach, root, editor, t, expanded, stage, reading, gate:!!gate}}/></>;
 }

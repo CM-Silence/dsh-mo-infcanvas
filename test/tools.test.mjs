@@ -7,7 +7,7 @@ import { includes, members, framed, expandRows, tidyBoard, append } from '../src
 import { createNode, emptyBoard, inspect, connectionIssue, planRun, readBoard, requestFor } from '../lib/graph.js';
 import { compileWorkflow, inspectWorkflow } from '../lib/workflows.js';
 import { textOutput, toolValue } from '../lib/fields.js';
-import { roles, specFor, rowsOf } from '../lib/tools.js';
+import { roles, specFor, wired, rowsOf } from '../lib/tools.js';
 import { messages } from '../src/locale.js';
 
 const model={kind:'image',canGenerate:true,inputs:{text:{max:1},image:{local:true,max:1}},model:'test',providerId:'mock'};
@@ -43,8 +43,11 @@ test('all tool roles are localized, round-trip through board JSON and expose con
       for(const key of [n.role,spec.group,...spec.inputs.map(f=>f.label)]) assert.ok(m[key],n.role+' '+key);
     }
     assert.deepEqual(n.params,graph.nodes.find(a=>a.id===n.id).params);
-    const pins=spec.inputs.filter(f=>!f.choices).map(f=>socketPoint(n,'in',f.key,index).y);
-    assert.ok(pins.every((y,i)=>y>64 && y<heightOf(n,index) && (!i || y>pins[i-1])));
+    const pins=spec.inputs.filter(wired).map(f=>socketPoint(n,'in',f.key,index).y);
+    const header=spec.symbol ? 36 : spec.conditional ? 38 : 44;
+    assert.ok(pins.every((y,i)=>y>header+12 && y+12<heightOf(n,index) && (!i || y>=pins[i-1]+24)),n.role);
+    const result=socketPoint(n,'out',n.kind,index);
+    assert.ok(result.y>header+12 && result.y+12<heightOf(n,index),n.role);
   }
   const legacy=board([]);delete legacy.frames;
   assert.deepEqual(readBoard(legacy).frames,[]);
@@ -76,22 +79,23 @@ test('pure text tools stay bounded and safely interpret JSON, replacements and n
   assert.equal(value('pickJson',{text:'not json'}).error,'badJsonPath');
   assert.equal(value('replaceText',{text:'a ? a',find:'a',sub:'$1'}).text,'$1 ? $1');
   assert.equal(value('replaceText',{text:'a'.repeat(16000),find:'a',sub:'b'.repeat(16000)}).error,'tooLarge');
-  assert.equal(value('math',{a:'0.1',b:'0.2'}).text,'0.3');
-  assert.equal(value('math',{a:'5',op:'×',b:'3'}).text,'15');
-  assert.equal(value('math',{a:'5',op:'÷',b:'0'}).error,'zeroDivisor');
-  assert.equal(value('math',{a:'Infinity'}).error,'badOption');
+  assert.equal(value('sum',{a:'0.1',b:'0.2'}).text,'0.3');
+  assert.equal(value('multiply',{a:'5',b:'3'}).text,'15');
+  assert.equal(value('divide',{a:'5',b:'0'}).error,'zeroDivisor');
+  assert.equal(value('sum',{a:'Infinity'}).error,'badOption');
 });
 
-test('text wires are exclusive, checked before a request, and restore manual values on disconnect',t=>{
-  const src=node('source',{prompt:'10'}), calc=node('math',{a:'50',op:'×',b:'2'});
+test('numeric wires are exclusive, checked before a request, and restore manual values on disconnect',t=>{
+  const src=node('sum',{a:'6',b:'4'}), calc=node('multiply',{a:'50',b:'2'});
   const list=node('list',{text:'a\nb'}), gen=node('generate');
   const e=edge(src,calc,'a');
-  const editor=editorFor(t,board([src,calc,list,gen],[e,edge(calc,gen)]));
+  const convert=node('numberText');
+  const editor=editorFor(t,board([src,calc,list,gen,convert],[e,edge(calc,convert,'value'),edge(convert,gen)]));
   assert.equal(requestFor(gen,editor.graph).prompt,'20');
-  assert.equal(connectionIssue(editor.graph,catalog,src.id,calc.id,'text','op'),'unsupported');
-  assert.equal(connectionIssue(editor.graph,catalog,src.id,calc.id,'text','a'),'duplicateLink');
-  assert.equal(connectionIssue(editor.graph,catalog,src.id,list.id,'text','row'),'');
-  editor.patch(src.id,{prompt:'oops'});
+  assert.equal(connectionIssue(editor.graph,catalog,src.id,calc.id,'number','op'),'unsupported');
+  assert.equal(connectionIssue(editor.graph,catalog,src.id,calc.id,'number','a'),'duplicateLink');
+  assert.equal(connectionIssue(editor.graph,catalog,src.id,list.id,'number','row'),'');
+  editor.patch(src.id,{params:{a:'oops',b:'4'}});
   assert.equal(editor.graph.invalid.get(e.id),'badOption');
   assert.throws(()=>planRun(editor.board,catalog,[gen.id]),{code:'emptyPrompt'});
   editor.remove([],e.id);
@@ -145,7 +149,8 @@ test('running a frame with a pending text sink can resolve its external input bu
 test('an invalid value produced asynchronously cannot be sent to the downstream model',async t=>{
   const a=node('writeText',{text:'row'}), list=node('list',{text:'a\nb'}),gen=node('generate');
   let calls=0;
-  const editor=editorFor(t,board([a,list,gen],[edge(a,list,'row'),edge(list,gen)]),{start:async()=>{
+  const convert=node('toNumber');
+  const editor=editorFor(t,board([a,convert,list,gen],[edge(a,convert),edge(convert,list,'row'),edge(list,gen)]),{start:async()=>{
     calls++;return {state:'done',result:{text:'oops',time:1,model:'mock'}};
   }});
   assert.deepEqual(planRun(editor.board,catalog,[gen.id]),[a.id,gen.id]);
@@ -297,4 +302,31 @@ test('bounded media transforms crop, detect distinct colors, and encode finite s
   assert.equal(view.getInt16(56,true),0);
   assert.throws(()=>toWave(buffer,{start:'1',end:'0'}),{code:'badTime'});
   assert.throws(()=>toWave({...buffer,length:1e9},{start:'0',end:'0'}),{code:'tooLarge'});
+});
+
+test('box selection moves and copies overlapping, nested and empty frames once',t=>{
+  const a=node('document'), b=node('list',{},720);
+  const data=board([a,b]);
+  const index=inspect(data,catalog);
+  const first=framed(data,[a.id],index,null,'First');
+  const empty=framed(data,[],index,{x:1500,y:20},'Empty');
+  const outer={...first,id:crypto.randomUUID(),x:first.x-30,y:first.y-70,height:first.height+120,width:first.width+60};
+  data.frames=[outer,first,empty];
+  const editor=editorFor(t,data);
+  editor.select([a.id,b.id],null,null,[outer.id,first.id,empty.id]);
+  const ids=editor.selectionIds();
+  assert.equal(ids.size,5);
+  editor.moveSelection(20,10,Symbol(),ids);
+  assert.equal(editor.getNode(a.id).x,20);
+  assert.equal(editor.getNode(b.id).x,740);
+  assert.equal(editor.getFrame(first.id).x,first.x+20);
+  assert.equal(editor.getFrame(empty.id).y,30);
+  assert.equal(editor.copy().frames.length,3);
+  editor.history();
+  assert.equal(editor.state.selectedFrames.length,3);
+  assert.deepEqual(editor.board.frames,data.frames);
+  editor.remove();
+  assert.equal(editor.objects.length,0);
+  editor.history();
+  assert.equal(editor.objects.length,5);
 });

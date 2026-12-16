@@ -1,6 +1,6 @@
 import React from 'react';
-import { specFor } from '../lib/tools.js';
-import { inputFor } from '../lib/graph.js';
+import { specFor, wired } from '../lib/tools.js';
+import { inputFor, portKind } from '../lib/graph.js';
 import { combining, partKey, wireAt } from '../lib/fields.js';
 import { pinData } from './cards.jsx';
 import { center, intersect, socketPoint, stepZoom, WIDTH, world, zoom } from './layout.js';
@@ -113,7 +113,7 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
     else if (key === 'a' && e.shiftKey && !editor.locked) fn = () => ui.addAt(last.current || center(stage.current.getBoundingClientRect()));
     else if (key.startsWith('arrow') && (selected.length || editor.state.frame)) fn = () => {
       const step = e.shiftKey ? 16 : 1;
-      const move=editor.state.frame?editor.dragFrame.bind(editor,editor.state.frame):editor.move.bind(editor,selected);
+      const move=editor.state.frame?editor.moveSelection.bind(editor):editor.move.bind(editor,selected);
       move((Number(key === 'arrowright') - Number(key === 'arrowleft')) * step,
         (Number(key === 'arrowdown') - Number(key === 'arrowup')) * step, 'nudge');
     };
@@ -153,19 +153,28 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
       else editor.select([], wire.dataset.wire);
       return;
     } else if (frame) {
-      editor.selectFrame(frame.dataset.frame);
+      const frameId=frame.dataset.frame;
+      const frames=editor.state.selectedFrames;
+      const wasSelected=frames.includes(frameId);
+      if(additive) {
+        editor.select(selected,null,null,wasSelected ? frames.filter(id=>id!==frameId) : [...frames,frameId]);
+        if(wasSelected) return;
+      } else if(!wasSelected || e.altKey || e.target.closest('.mi-resize-frame')) editor.selectFrame(frameId);
+      else g.edit=e.target.closest('[data-frame-field]')?.dataset.frameField;
       if(editor.locked) return;
       g.type='frame';g.id=frame.dataset.frame;g.group=Symbol();
       g.resize=!!e.target.closest('.mi-resize-frame');
-      g.contents=e.altKey || g.resize ? {nodes:[],frames:[]} : editor.contents(g.id);
+      g.members=e.altKey ? new Set([g.id]) : editor.selectionIds();
     } else if (node) {
       const ids = additive ? selected.includes(id) ? selected.filter(i => i !== id) : [...selected,id]
         : selected.includes(id) ? selected : [id];
-      editor.select(ids);
+      const keepFrames=additive || selected.includes(id);
+      editor.select(ids,null,null,keepFrames ? editor.state.selectedFrames : []);
+      if(editor.state.frame) g.members=editor.selectionIds();
       if (editor.locked || !ids.includes(id)) return;
       g.type = 'move'; g.ids = ids; g.group = Symbol();
     } else {
-      g.type = 'box'; g.additive = additive;
+      g.type = 'box'; g.additive = additive; g.frames=editor.state.selectedFrames;
       if (!additive) editor.select([]);
     }
     gesture.current = g;
@@ -179,23 +188,33 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
     if (link) setLink({ ...link, point: point(e) });
     if (!g || g.pointer !== e.pointerId) return;
     const dx = now.x - g.start.x, dy = now.y - g.start.y;
-    if (!g.moved && Math.hypot(dx, dy) < 3) return;
+    if (!g.moved && Math.hypot(dx, dy) < (g.button === 2 ? 6 : 3)) return;
     g.moved = true;
     if (g.type === 'pan') editor.view({ ...g.view, x: g.view.x + dx, y: g.view.y + dy });
     if (g.type === 'move') {
       setMoving(g.ids);
-      editor.move(g.ids, (now.x - g.previous.x) / g.view.z, (now.y - g.previous.y) / g.view.z, g.group);
+      const mx=(now.x-g.previous.x)/g.view.z, my=(now.y-g.previous.y)/g.view.z;
+      if(g.members) editor.moveSelection(mx,my,g.group,g.members);
+      else editor.move(g.ids,mx,my,g.group);
       g.previous = now;
     }
     if(g.type==='frame') {
-      editor.dragFrame(g.id,(now.x-g.previous.x)/g.view.z,(now.y-g.previous.y)/g.view.z,g.group,g.contents,g.resize);
+      const mx=(now.x-g.previous.x)/g.view.z, my=(now.y-g.previous.y)/g.view.z;
+      if(g.resize) editor.dragFrame(g.id,mx,my,g.group,null,true);
+      else editor.moveSelection(mx,my,g.group,g.members);
       g.previous=now;
     }
     if (g.type === 'box') {
       setBox(rectOf(g.start, now));
       const bounds = rectOf(g.at, point(e));
       const hits = editor.board.nodes.filter(n => intersect(n, bounds, editor.graph)).map(n => n.id);
-      editor.select(g.additive ? [...new Set([...g.selected, ...hits])] : hits);
+      // Only a crossed boundary selects a frame. A box entirely inside selects its cards.
+      const frames=editor.board.frames.filter(f=>
+        bounds.x<=f.x+f.width && bounds.x+bounds.width>=f.x && bounds.y<=f.y+f.height && bounds.y+bounds.height>=f.y &&
+        (bounds.y<=f.y+42 || bounds.x<=f.x || bounds.x+bounds.width>=f.x+f.width || bounds.y+bounds.height>=f.y+f.height)
+      ).map(f=>f.id);
+      const union=(old,now)=>g.additive ? [...new Set([...old,...now])] : now;
+      editor.select(union(g.selected,hits),null,null,union(g.frames,frames));
     }
   }
   function up(e) {
@@ -204,6 +223,7 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
     gesture.current = null;
     setMoving(null); setBox(null); setPanning(space.current);
     if (g.type === 'pan' && g.button === 2 && g.moved) noMenu.current = Date.now() + 200;
+    if (g.type==='frame' && g.edit && !g.moved) ui.editFrame({id:g.id,field:g.edit});
     if (g.type !== 'link' || !g.moved) return;
     setLink(null);
     const end = document.elementFromPoint(e.clientX,e.clientY);
@@ -212,14 +232,19 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
     if (end?.closest('.mi-node')) {
       const id = end.closest('.mi-node').dataset.id;
       const node = editor.getNode(id);
-      const tool=specFor(node)?.inputs.filter(f=>!f.choices);
-      const direct=end.closest('[data-param]')?.dataset.param;
-      const field=tool?.find(f=>f.key===direct) || tool?.find(f=>!wireAt(editor.graph,id,f.key)) || tool?.[0];
-      const port = g.pin.kind === 'text' && g.pin.side === 'out'
-        ? field?.key || end.closest('[data-input]')?.dataset.input || (combining(node)
-          ? node.parts.map((_,i) => partKey(i)).find(p => !wireAt(editor.graph,id,p)) || partKey(0) : 'text')
-        : g.pin.kind;
-      editor.link(g.pin, { id, side: g.pin.side === 'in' ? 'out' : 'in', kind: g.pin.kind, port });
+      if(g.pin.side==='in') return editor.link(g.pin,{id,side:'out',kind:node.kind});
+      if(end.closest('.mi-add-operand')) return editor.link(g.pin,{id,side:'in',append:true});
+      const kind=g.pin.kind;
+      const direct=end.closest('[data-input]')?.dataset.input ?? end.closest('[data-param]')?.dataset.param ??
+        end.closest('[data-param-row]')?.dataset.paramRow;
+      const spec=specFor(node);
+      const tool=spec?.inputs.filter(f=>wired(f) && (f.kind===kind || spec.symbol));
+      const source=editor.getNode(g.pin.id);
+      const port=direct || tool?.find(f=>!wireAt(editor.graph,id,f.key))?.key || tool?.[0]?.key ||
+        (kind==='text' && combining(node) ?
+          node.parts.map((_,i)=>partKey(i)).find(p=>!wireAt(editor.graph,id,p)) || partKey(0) :
+          kind==='enum' ? source.binding?.port : kind);
+      editor.link(g.pin,{id,side:'in',kind:portKind(node,port,editor.graph) || kind,port});
     } else if (stage.current.contains(end)) ui.addAt(stagePoint(e), g.pin);
   }
   function context(e) {

@@ -1,10 +1,11 @@
 import React from 'react';
 import { specFor } from '../lib/tools.js';
-import { ToolCard } from './tool-card.jsx';
-import { findModel, fixed, generating, inputFor, MAX_PROMPT, output, presetOf, sockets } from '../lib/graph.js';
+import { OperandButtons, ToolCard } from './tool-card.jsx';
+import { Checkbox } from './checkbox.jsx';
+import { findModel, fixed, generating, inputFor, MAX_PROMPT, output, presetOf, portKind, SCALARS, connectionIssue } from '../lib/graph.js';
 import { combining, fieldPatch, fieldValue, MAX_PARTS, parseField, partKey, textAt, textOutput, wireAt } from '../lib/fields.js';
 import { Icon, Button } from './icons.jsx';
-import { layoutOf, PIN_Y, WIDTH } from './layout.js';
+import { COMPACT_HEIGHT, layoutOf, PIN_Y, widthOf } from './layout.js';
 
 export const labelOf = (node, t) => node.title || t(combining(node) || specFor(node) ? node.role : node.kind + (generating(node) ? 'Node' : 'Source'));
 export function pinData(element) {
@@ -17,15 +18,20 @@ function Pin({ ui, node, kind, side, port = kind, y = PIN_Y }) {
   const input = side === 'in' ? inputFor(node, kind, editor.catalog, port, editor.graph) : null;
   const enabled = side === 'out' || !!input;
   const active = link?.pin;
-  const related = active && active.kind === kind && active.side !== side && active.id !== node.id;
+  const related = active && active.side !== side && active.id !== node.id &&
+    !connectionIssue(editor.graph,editor.catalog,side==='in'?active.id:node.id,side==='in'?node.id:active.id,
+      side==='in'?kind:active.kind,side==='in'?port:active.port,true);
   const edges = editor.edgesFor({id:node.id,side,port,kind});
   const broken = edges.some(e => editor.graph.invalid.has(e.id));
   const connected = edges.some(e => !editor.graph.invalid.has(e.id));
-  const compact = side === 'in' && kind === 'text';
-  const field = specFor(node)?.inputs.find(f=>f.key===port);
-  const type = compact && field ? t(field.label) : compact ? port === 'text' ? t('prompt') : port.replace(/^(part|option):/,'') : t(kind);
+  const spec=specFor(node);
+  const compact = spec?.auto || spec?.symbol || spec?.conditional || side === 'in' && SCALARS.includes(kind);
+  const field = spec?.inputs.find(f=>f.key===port);
+  const option=editor.graph.fields.get(node.id)?.find(f=>f.port===port);
+  const type = side==='out' || spec?.auto ? t(kind) : field ? t(field.label)+(field.letter?' '+field.letter:'') : option ? fieldLabel(option,ui) : compact ?
+    port==='text' ? t('prompt') : port.replace(/^(part|option):/,'') : t(kind);
   const hint = !enabled ? t(port === 'text' && fixed(presetOf(editor.catalog,node)) ? 'fixedPreset' : 'unsupported') : input
-    ? [!input.local && kind !== 'text' && t('urlOnly'), kind !== 'text' && (input.exact ? t('required') : t('limit')) + ' ' + input.max].filter(Boolean).join(' · ')
+    ? compact ? t(kind) : [!input.local && t('urlOnly'), (input.exact ? t('required') : t('limit')) + ' ' + input.max].filter(Boolean).join(' · ')
     : t('linkHint');
   const label = type + ' · ' + t(side === 'in' ? 'input' : 'output');
   return <div className={'mi-pin mi-' + side + (!enabled ? ' is-disabled' : '') + (related && enabled ? ' is-target' : '') +
@@ -36,7 +42,7 @@ function Pin({ ui, node, kind, side, port = kind, y = PIN_Y }) {
       <span />
     </button>
     {!compact && <span className="mi-pin-label">{type}</span>}
-    {input && kind !== 'text' && <>
+    {input && !compact && <>
       {edges.length > 0 && <button type="button" className="mi-count" title={t('order')}
         onClick={() => ui.dialog(specFor(node)?'order':'settings', node.id)}>{edges.length}/{input.max}</button>}
       {edges.length < input.max && <button type="button" disabled={editor.locked} className="mi-plus" aria-label={t('add') + ' · ' + type}
@@ -139,23 +145,35 @@ export function Field({ field, ui, node, setDraft }) {
   const disabled = editor.locked || linked || unsupported;
   const value = textAt(editor.graph,node.id,port,fieldValue(node,field));
   const id = React.useId();
-  const choices = ['bool','boolean'].includes(type) ? [true,false] : field.choices;
+  const choices = field.choices;
   const label = fieldLabel(field, ui);
   const option = choice => {
     const text = typeof choice === 'boolean' ? t(choice ? 'on' : 'off') :
       port === 'imageMode' ? t(choice) : field.labels?.[choice] || String(choice);
     return <option key={String(choice)} value={String(choice)}>{typeof text === 'string' ? text : String(choice)}</option>;
   };
-  const update = e => {
-    const raw = e.target.value;
+  const update = raw => {
     const next = choices?.length && !field.custom && raw !== '' ? parseField(field,raw) : raw;
     const patch = fieldPatch(node,field,next);
     if (setDraft) setDraft(patch);
     else editor.patch(node.id,patch,node.id + port);
   };
   const suggestions = [...new Set([...(choices || []),...(field.suggestions || []),...Object.keys(field.labels || {})])];
-  const props = { disabled, value: String(value), onChange: update, 'aria-label': label };
+  const props = { disabled, value: String(value), onChange: e=>update(e.target.value), 'aria-label': label };
   const example = { size:'1024x1024 · 16:9', object:'{ … }', array:'[ … ]', json:'JSON' }[type];
+  if(field.multiline) return <div className={'mi-prompt mi-negative'+(linked?' mi-fixed':'')} data-input={port}>
+    <textarea {...props} maxLength={Math.min(MAX_PROMPT,field.maxLength || MAX_PROMPT)}
+      placeholder={label} title={linked?t('linked'):label}/>
+    <div className="mi-prompt-tools">
+      <span title={key || label}>{label}</span>
+      {!setDraft && <Button icon="expand" size={13} label={t('openPrompt')+' · '+label}
+        className="mi-prompt-open" onClick={()=>ui.dialog('negative',node.id,{field})}/>}
+    </div>
+  </div>;
+  if(field.kind==='boolean') return <div className="mi-field-line" data-input={port} title={field.description || key || label}>
+    <span>{label}</span>
+    <Checkbox t={t} label={label} disabled={disabled} value={value} linked={linked} inheritable onChange={update}/>
+  </div>;
   const invalid = unsupported || value !== '' && parseField(field,value) === undefined;
   const limits = [field.min,field.max].filter(x => x !== undefined).join(' – ');
   return <label className={'mi-field-line' + (invalid ? ' is-broken' : '')} data-input={port}
@@ -163,9 +181,13 @@ export function Field({ field, ui, node, setDraft }) {
     <span>{label}</span>
     {type === 'size' && choices?.length && (!linked || !field.custom) ?
       <SizePicker key={node.providerId + '/' + node.model} {...{props, choices, custom: field.custom === true, t, option, example}}/>
-      : choices?.length && !field.custom && !linked ? <select {...props}><option value="">{t('defaults')}</option>
-      {choices.map(option)}</select> : <>
-      <input {...props} type="text" inputMode={['number','float','int'].includes(type) ? 'decimal' : 'text'}
+      : (field.kind==='enum' || choices?.length) && !field.custom ? <select {...props} disabled={disabled || !choices?.length}><option value="">{t('defaults')}</option>
+      {value!=='' && !choices?.some(x=>String(x)===String(value)) && <option value={String(value)} disabled>{String(value)}</option>}
+      {choices?.map(option)}</select> : <>
+      <input {...props} {...(field.kind==='number' && !linked ? {
+          type:'number',inputMode:'decimal',min:field.min,max:field.max,
+          step:field.step ?? (field.integer || ['int','integer'].includes(type)?1:'any')
+        } : {type:'text'})}
         maxLength={Math.min(MAX_PROMPT,field.maxLength || MAX_PROMPT)} list={suggestions.length ? id : undefined}
         placeholder={unsupported ? t('unsupported') : example || limits || t('defaults')}/>
       {suggestions.length > 0 && <datalist id={id}>{suggestions.map(option)}</datalist>}
@@ -269,6 +291,7 @@ function Generator({ ui, node, layout }) {
           onClick={() => ui.dialog('ai', node.id)}>{t('ai')}</Button>
       </div>
     </div>
+    {layout.prompts.map(field=><Field key={field.port} field={field} ui={ui} node={node}/>)}
     {layout.visible.map(field => <Field key={field.port} field={field} ui={ui} node={node}/>)}
     {asset && <Preview ui={ui} node={node} asset={asset}/>}
     {issue && <div className="mi-issue" role="status">
@@ -296,25 +319,40 @@ function Generator({ ui, node, layout }) {
 
 export function Card({ ui, node, selected, moving, number }) {
   const { t, editor } = ui;
+  const spec=specFor(node);
+  if(spec?.auto) {
+    const input=spec.inputs[0];
+    const issue=editor.graph.issues.get(node.id);
+    const hint=t(input.kind)+' → '+t(node.kind)+(issue?' · '+t(issue):'');
+    return <article data-id={node.id} data-kind={node.kind} data-role={node.role} aria-label={hint} title={hint}
+      aria-selected={selected} className={'mi-node mi-convert'+(selected?' is-selected':'')+(issue?' is-broken':'')}
+      style={{width:widthOf(node),height:COMPACT_HEIGHT,transform:'translate('+node.x+'px,'+node.y+'px)'}}>
+      <Pin ui={ui} node={node} side="in" kind={input.kind} port={input.key} y={COMPACT_HEIGHT/2}/>
+      <Icon name="convert" className="mi-conversion-mark" size={17}/>
+      <Pin ui={ui} node={node} side="out" kind={node.kind} y={COMPACT_HEIGHT/2}/>
+    </article>;
+  }
+  const operation=spec?.symbol;
   const title = labelOf(node, t);
   const layout = layoutOf(node,editor.graph);
   const progress = editor.state.progress;
   const active = progress?.order[progress.step] === node.id;
-  return <article className={'mi-node' + (selected ? ' is-selected' : '') + (moving ? ' is-moving' : '') + (active ? ' is-running' : '')}
+  return <article className={'mi-node' + (operation?' mi-operation':spec?.conditional?' mi-condition':'') + (selected ? ' is-selected' : '') + (moving ? ' is-moving' : '') + (active ? ' is-running' : '')}
     data-id={node.id} data-kind={node.kind} data-role={node.role} aria-label={title} aria-selected={selected}
-    style={{ width: WIDTH, transform: 'translate(' + node.x + 'px,' + node.y + 'px)' }}>
-    <header className="mi-head" onDoubleClick={e => { e.stopPropagation(); if (!editor.locked) ui.dialog('rename', node.id); }}>
-      <i className="mi-chip"><Icon name={combining(node) || specFor(node) ? node.role : node.kind}/></i>
+    style={{ width: widthOf(node), transform: 'translate(' + node.x + 'px,' + node.y + 'px)' }}>
+    <header className="mi-head" onDoubleClick={e => { e.stopPropagation(); if (!editor.locked && !e.target.closest('button')) ui.dialog('rename', node.id); }}>
+      {operation ? <i className="mi-op-symbol" aria-hidden="true">{operation}</i> :
+        <i className="mi-chip"><Icon name={combining(node) || spec ? node.role : node.kind}/></i>}
       <strong title={title}>{title}</strong>
-      <small>{String(number).padStart(2, '0')}</small>
+      {operation ? <OperandButtons ui={ui} node={node} spec={spec}/> : <small>{String(number).padStart(2, '0')}</small>}
       <Button className="mi-more" icon="more" label={t('more')} onClick={e => ui.openMenu('node', e.currentTarget, node.id)}/>
     </header>
     <div className="mi-content" style={{ paddingTop: layout.top ?? PIN_Y + 16 }}>
-      {specFor(node) ? <ToolCard ui={ui} node={node} layout={layout} Preview={Preview}/> : generating(node) ? <Generator ui={ui} node={node} layout={layout}/> :
+      {spec ? <ToolCard ui={ui} node={node} layout={layout} Preview={Preview}/> : generating(node) ? <Generator ui={ui} node={node} layout={layout}/> :
         combining(node) ? <Combine ui={ui} node={node}/> : <Source ui={ui} node={node}/>}
     </div>
     {[...layout.pins].map(([port,y]) => <Pin key={port} ui={ui} node={node} port={port} y={y}
-      side="in" kind={sockets(node).includes(port) || specFor(node)?.media===port ? port : 'text'}/> )}
-    <Pin ui={ui} node={node} side="out" kind={node.kind}/>
+      side="in" kind={portKind(node,port,editor.graph)}/> )}
+    <Pin ui={ui} node={node} side="out" kind={node.kind} y={layout.out}/>
   </article>;
 }

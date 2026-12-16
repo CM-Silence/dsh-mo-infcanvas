@@ -178,6 +178,60 @@ ${missing ? '' : `- id: dsh-mo-anything
     await css('.mi-welcome').waitFor();
     await drawSamples(page,samples);
     await snapshot('host-welcome');
+    const area = await css('.mi-stage').boundingBox();
+    for (const trigger of ['palette','right','double','key']) {
+      const x=area.x+165, y=area.y+115;
+      if (trigger==='palette') await css('.mi-palette .mi-add').click();
+      if (trigger==='right') await page.mouse.click(x,y,{button:'right'});
+      if (trigger==='double') await page.mouse.dblclick(x,y);
+      if (trigger==='key') { await css('.mi-stage').focus(); await page.keyboard.press('Shift+a'); }
+      const menu = css('.mi-add-main');
+      await menu.waitFor();
+      const bounds = await menu.boundingBox();
+      assert.ok(bounds.width>=200 && bounds.height>=210,trigger+' '+JSON.stringify(bounds));
+      await css('.mi-menu-add [data-category=nodes]').click();
+      await css('.mi-menu-add [data-node-role=generate]').waitFor();
+      if (trigger==='right') await snapshot('host-add-menu');
+      await page.keyboard.press('Escape');
+      await page.keyboard.press('Escape');
+      await menu.waitFor({state:'detached'});
+    }
+    // Exercise the bundled client inside DSH. Restore this temporary board to
+    // empty before asking the chat assistant to inspect it.
+    const makeOp=async (query,x)=>{
+      await page.mouse.click(area.x+x,area.y+155,{button:'right'});
+      await css('.mi-menu-add input').fill(query);
+      await page.keyboard.press('Enter');
+    };
+    const gate=css('.mi-node[data-role=and]'),product=css('.mi-node[data-role=multiply]');
+    await makeOp('&&',150);
+    await gate.locator('[data-param=a]').check();
+    await gate.locator('[data-param=b]').check();
+    await gate.locator('.mi-add-operand').click();
+    assert.ok(await gate.locator('[data-param=c]').isChecked());
+    assert.equal(await gate.locator('output').innerText(),'真');
+    await makeOp('*',590);
+    await product.locator('[data-param=a]').fill('6');
+    await product.locator('[data-param=b]').fill('4');
+    const send=await gate.locator('[data-port=out]').boundingBox();
+    const plus=await product.locator('.mi-add-operand').boundingBox();
+    await page.mouse.move(send.x+send.width/2,send.y+send.height/2);
+    await page.mouse.down();
+    await page.mouse.move(plus.x+plus.width/2,plus.y+plus.height/2,{steps:14});
+    await page.mouse.up();
+    await css('.mi-convert .mi-conversion-mark').waitFor();
+    assert.equal(await product.locator('output').innerText(),'24');
+    assert.ok(await product.locator('[data-param=c]').isDisabled());
+    await gate.locator('[data-param=c]').uncheck();
+    assert.equal(await product.locator('output').innerText(),'0');
+    await gate.locator('[data-param=c]').check();
+    await snapshot('host-operators'+(skin?'-skin':''));
+    await css('.mi-stage').focus();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('Delete');
+    await css('.mi-welcome').waitFor();
+    await css('.mi-save.saved').waitFor();
+    console.log('DSH inline operands, checkbox and drag-to-add conversion passed.');
     await css('.mi-toggle-input').waitFor();
     const composer = css('[data-mi-composer] [data-composer-input]');
     assert.ok(!await composer.isVisible());
@@ -409,8 +463,9 @@ ${missing ? '' : `- id: dsh-mo-anything
     await css('.mi-stage').focus();
     await page.keyboard.press('Control+a');
     await page.keyboard.press('c');
-    await css('.mi-frame-form input').fill('分镜一');
-    await css('.mi-frame-form .mi-primary').click();
+    await css('.mi-frame-title').fill('分镜一');
+    await page.keyboard.press('Enter');
+    assert.equal(await css('.mi-frame header strong').textContent(),'分镜一');
     await css('.mi-frame header').waitFor();
     assert.equal(await css('.mi-frame header > span').textContent(),'3');
     await css('.mi-stage').focus();
@@ -447,6 +502,18 @@ ${missing ? '' : `- id: dsh-mo-anything
     await css('.mi-toggle-input').click();
     await composer.click();
     await page.keyboard.insertText('保留在同一会话的草稿');
+    await css('.mi-toggle-chat').click();
+    await css('.mi-mini [data-chat-flow]').waitFor();
+    await page.locator('.mi-toolbar').getByRole('button',{name:'更多操作',exact:true}).click();
+    await page.locator('.mi-menu-more .mi-menu-row').filter({hasText:'查看用户协议'}).click();
+    const terms = css('dialog.mi-terms[open]');
+    await terms.waitFor();
+    assert.ok(!await composer.isVisible() && !await css('.mi-mini').isVisible());
+    assert.ok(!await css('.mi-launcher').isVisible());
+    await page.keyboard.press('Escape');
+    await terms.waitFor({state:'detached'});
+    await css('.mi-assist[data-open=false][data-chat=false] .mi-toggle-input').click();
+    assert.match(await composer.innerText(),/同一会话的草稿/);
     await css('.mi-toggle-chat').click();
     await css('.mi-mini [data-chat-flow]').waitFor();
     await exact('对话').click();

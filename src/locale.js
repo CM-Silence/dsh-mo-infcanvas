@@ -4,18 +4,63 @@ import { termsRows } from './agreement-strings.js';
 const rows = `tab|InfCanvas|InfCanvas|InfCanvas|InfCanvas|InfCanvas|InfCanvas|InfCanvas|InfCanvas
 language|zh|en|ja|es|fr|de|ru|pt
 ${termsRows}
+numberBoolean|数字转布尔|Number to boolean|数値から真偽値|Número a booleano|Nombre en booléen|Zahl in Wahrheitswert|Число в логику|Número em booleano
+booleanNumber|布尔转数字|Boolean to number|真偽値から数値|Booleano a número|Booléen en nombre|Wahrheitswert in Zahl|Логика в число|Booleano em número
+textBoolean|文本转布尔|Text to boolean|テキストから真偽値|Texto a booleano|Texte en booléen|Text in Wahrheitswert|Текст в логику|Texto em booleano
+conditions|条件选择|Conditions|条件分岐|Condiciones|Conditions|Bedingungen|Условия|Condições
+addOperand|添加输入|Add input|入力を追加|Añadir entrada|Ajouter une entrée|Eingang hinzufügen|Добавить вход|Adicionar entrada
+sum|加法|Add|加算|Sumar|Addition|Addition|Сложение|Somar
+subtract|减法|Subtract|減算|Restar|Soustraction|Subtraktion|Вычитание|Subtrair
+multiply|乘法|Multiply|乗算|Multiplicar|Multiplication|Multiplikation|Умножение|Multiplicar
+divide|除法|Divide|除算|Dividir|Division|Division|Деление|Dividir
+modulo|取余|Remainder|剰余|Resto|Reste|Rest|Остаток|Resto
+power|乘方|Power|べき乗|Potencia|Puissance|Potenz|Степень|Potência
+greater|大于|Greater than|より大きい|Mayor que|Supérieur à|Größer als|Больше|Maior que
+greaterEqual|大于等于|Greater or equal|以上|Mayor o igual|Supérieur ou égal|Größer gleich|Больше или равно|Maior ou igual
+less|小于|Less than|より小さい|Menor que|Inférieur à|Kleiner als|Меньше|Menor que
+lessEqual|小于等于|Less or equal|以下|Menor o igual|Inférieur ou égal|Kleiner gleich|Меньше или равно|Menor ou igual
+equal|等于|Equal|等しい|Igual|Égal|Gleich|Равно|Igual
+notEqual|不等于|Not equal|等しくない|Distinto|Différent|Ungleich|Не равно|Diferente
+nand|与非|Not AND|否定論理積|NO Y|NON ET|NICHT UND|И-НЕ|NÃO E
+nor|或非|Not OR|否定論理和|NO O|NON OU|NICHT ODER|ИЛИ-НЕ|NÃO OU
+xnor|同或|Equivalence|否定排他的論理和|Equivalencia|Équivalence|Äquivalenz|Эквивалентность|Equivalência
+number|数字|Number|数値|Número|Nombre|Zahl|Число|Número
+boolean|布尔|Boolean|真偽値|Booleano|Booléen|Wahrheitswert|Логический|Booleano
+enum|枚举|Enum|列挙値|Enumeración|Énumération|Auswahl|Перечисление|Enumeração
+numberCompare|数字比较|Compare numbers|数値比較|Comparar números|Comparer des nombres|Zahlen vergleichen|Сравнение чисел|Comparar números
+logic|布尔运算|Boolean logic|論理演算|Lógica booleana|Logique booléenne|Boolesche Logik|Логические операции|Lógica booleana
+and|与|AND|論理積 AND|Y · AND|ET · AND|UND · AND|И · AND|E · AND
+or|或|OR|論理和 OR|O · OR|OU · OR|ODER · OR|ИЛИ · OR|OU · OR
+not|取反|Negate|否定|Negación|Négation|Negation|Отрицание|Negar
+xor|异或|Exclusive OR|排他的論理和|O exclusivo|OU exclusif|Exklusiv-ODER|Исключающее ИЛИ|OU exclusivo
+true|真|True|真|Verdadero|Vrai|Wahr|Истина|Verdadeiro
+false|假|False|偽|Falso|Faux|Falsch|Ложь|Falso
+condition|条件|Condition|条件|Condición|Condition|Bedingung|Условие|Condição
+ifTrue|为真时|If true|真の場合|Si es verdadero|Si vrai|Falls wahr|Если истина|Se verdadeiro
+ifFalse|为假时|If false|偽の場合|Si es falso|Si faux|Falls falsch|Если ложь|Se falso
+ifText|条件选择 · 文本|If / else · text|条件分岐 · テキスト|Condición · texto|Condition · texte|Bedingung · Text|Условие · текст|Condição · texto
+ifNumber|条件选择 · 数字|If / else · number|条件分岐 · 数値|Condición · número|Condition · nombre|Bedingung · Zahl|Условие · число|Condição · número
+ifBoolean|条件选择 · 布尔|If / else · boolean|条件分岐 · 真偽値|Condición · booleano|Condition · booléen|Bedingung · Wahrheitswert|Условие · логика|Condição · booleano
+ifEnum|条件选择 · 枚举|If / else · enum|条件分岐 · 列挙値|Condición · enumeración|Condition · énumération|Bedingung · Auswahl|Условие · список|Condição · enumeração
+toNumber|文本转数字|Text to number|テキストから数値|Texto a número|Texte en nombre|Text in Zahl|Текст в число|Texto em número
+numberText|数字转文本|Number to text|数値からテキスト|Número a texto|Nombre en texte|Zahl in Text|Число в текст|Número em texto
+booleanText|布尔转文本|Boolean to text|真偽値からテキスト|Booleano a texto|Booléen en texte|Wahrheitswert in Text|Логика в текст|Booleano em texto
+enumTarget|模型参数|Model parameter|モデルのパラメーター|Parámetro del modelo|Paramètre du modèle|Modellparameter|Параметр модели|Parâmetro do modelo
+wrongEnum|枚举仅能连接同一提供商、同一模型的同一参数|Use the same provider, model and parameter for this enum.|同じプロバイダー、モデル、項目を選択してください|Usa el mismo proveedor, modelo y parámetro.|Choisir le même fournisseur, modèle et paramètre.|Anbieter, Modell und Parameter müssen übereinstimmen.|Нужны те же поставщик, модель и параметр.|Use o mesmo provedor, modelo e parâmetro.
+missingEnum|模型参数不可用，请检查模型配置|Parameter unavailable. Check the model settings.|モデルのパラメーター設定を確認してください|Parámetro no disponible. Revisa el modelo.|Paramètre indisponible. Vérifier le modèle.|Parameter fehlt. Modelleinstellungen prüfen.|Параметр недоступен. Проверьте настройки модели.|Parâmetro indisponível. Confira o modelo.
+pendingCondition|请先运行提供条件的上游节点，再选择分支|Run the inputs to the condition first.|条件の入力元を先に実行してください|Ejecuta primero las entradas de la condición.|Exécuter d’abord les entrées de la condition.|Zuerst die Bedingung berechnen.|Сначала вычислите условие.|Execute primeiro as entradas da condição.
 canvasActions|画布操作|Canvas actions|キャンバス操作|Acciones del lienzo|Actions du canevas|Leinwandaktionen|Действия с холстом|Ações da tela
 backToCategories|返回分类|Back to categories|カテゴリに戻る|Volver a las categorías|Retour aux catégories|Zurück zu den Kategorien|К категориям|Voltar às categorias
 categoryHint|在空白处右键或按 Shift + A，按分类添加节点，也可以直接搜索。用方向键切换，按 Enter 选择，Esc 返回。|Right-click empty space or press Shift + A to browse or search for nodes. Use the arrow keys, Enter to select and Esc to go back.|空白を右クリックするか Shift + A で、カテゴリからノードを選ぶか検索できます。矢印キーで移動、Enter で選択、Esc で戻ります。|Haz clic derecho en un espacio vacío o pulsa Mayús + A para explorar o buscar nodos. Usa las flechas, Intro para elegir y Esc para volver.|Clic droit dans une zone vide ou Maj + A pour parcourir les catégories ou chercher un nœud. Naviguez avec les flèches, validez avec Entrée et revenez avec Échap.|Rechtsklick auf eine freie Fläche oder Umschalt + A öffnet die Knotensuche und Kategorien. Mit Pfeiltasten navigieren, mit Enter auswählen und mit Esc zurückgehen.|Щёлкните правой кнопкой по пустому месту или нажмите Shift + A для поиска и выбора узлов по категориям. Стрелки перемещают фокус, Enter выбирает, Esc возвращает назад.|Clique com o botão direito em uma área vazia ou pressione Shift + A para navegar pelas categorias ou buscar nós. Use as setas, Enter para selecionar e Esc para voltar.
 useHint|使用有权使用的素材，尊重他人的肖像、声音和隐私。请勿冒充他人或用于诈骗。调用模型前检查将要发送的内容，分享前检查敏感信息和 AI 标识。|Use only authorized material. Respect privacy, likeness and voice rights. Avoid impersonation and fraud. Review what goes to the model and check for sensitive data and AI labels before sharing.|利用する権利のある素材を使い、肖像・声・プライバシーを尊重してください。なりすましや詐欺に使わず、モデルへの送信内容を確認し、共有前に機密情報や AI 表示を確認してください。|Usa materiales autorizados y respeta la imagen, la voz y la privacidad de los demás. Evita la suplantación y el fraude. Revisa lo que envías al modelo y comprueba los datos sensibles y las etiquetas de IA antes de compartir.|Utilisez des contenus autorisés et respectez la vie privée, l’image et la voix d’autrui. Évitez toute usurpation ou fraude. Vérifiez les envois au modèle et, avant de partager, les données sensibles et les mentions d’IA.|Nutze nur erlaubtes Material und respektiere Privatsphäre, Bild- und Stimmrechte. Vermeide Identitätsmissbrauch und Betrug. Prüfe die Daten vor dem Senden an das Modell und vor dem Teilen auch sensible Inhalte und KI-Kennzeichnungen.|Допускается использование материалов с соответствующими правами. Уважайте частную жизнь, изображение и голос других людей. Не выдавайте себя за других и не совершайте мошенничество. Проверяйте данные для модели, а перед публикацией — личные сведения и маркировку ИИ.|Use materiais autorizados e respeite a imagem, a voz e a privacidade das pessoas. Evite fraudes e falsidade ideológica. Confira o que envia ao modelo e verifique dados sensíveis e rótulos de IA antes de compartilhar.
-dataTools|数据与逻辑|Data & logic|データとロジック|Datos y lógica|Données et logique|Daten und Logik|Данные и логика|Dados e lógica
+dataTools|数据处理|Data tools|データ処理|Datos|Traitement des données|Datenverarbeitung|Обработка данных|Dados
 localMedia|本地媒体处理|Local media tools|ローカルメディア処理|Medios locales|Traitement local|Lokale Medien|Обработка медиа|Mídia local
 list|逐行列表|Line list|行リスト|Lista por líneas|Liste par lignes|Zeilenliste|Список строк|Lista por linha
 table|表格取值 · CSV|Table lookup · CSV|表の値を取得 · CSV|Leer tabla · CSV|Lire un tableau · CSV|Tabelle auslesen · CSV|Ячейка таблицы · CSV|Ler tabela · CSV
 pickJson|JSON 提取|Extract JSON|JSON を抽出|Extraer JSON|Extraire du JSON|JSON auslesen|Извлечь из JSON|Extrair JSON
 replaceText|查找替换|Find and replace|検索と置換|Buscar y reemplazar|Rechercher et remplacer|Suchen und ersetzen|Найти и заменить|Localizar e substituir
 branch|文字选择 A/B|Text switch A/B|テキスト切替 A/B|Selector de texto A/B|Choix du texte A/B|Textauswahl A/B|Выбор текста A/B|Escolher texto A/B
-math|数值计算|Calculator|数値計算|Calculadora|Calculatrice|Rechner|Калькулятор|Calculadora
+math|数学运算|Arithmetic|算術演算|Aritmética|Arithmétique|Arithmetik|Арифметика|Aritmética
 document|文稿|Document|文書|Documento|Document|Dokument|Документ|Documento
 writeText|AI 写作|AI writing|AI ライティング|Redacción con IA|Rédaction IA|KI-Schreiben|Текст с ИИ|Redação com IA
 resize|图片裁切与缩放|Crop and resize|切り抜きとサイズ変更|Recortar y redimensionar|Rogner et redimensionner|Zuschnitt und Größe|Обрезка и размер|Cortar e redimensionar
@@ -35,9 +80,8 @@ replaceWith|替换为|Replace with|置換後|Reemplazar por|Remplacer par|Ersetz
 inputA|输入 A|Input A|入力 A|Entrada A|Entrée A|Eingang A|Вход A|Entrada A
 inputB|输入 B|Input B|入力 B|Entrada B|Entrée B|Eingang B|Вход B|Entrada B
 branchPick|使用哪一路|Use input|使用する入力|Usar entrada|Entrée active|Eingang wählen|Выбрать вход|Usar entrada
-operator|运算|Operation|演算|Operación|Opération|Rechenart|Операция|Operação
-min|较小值|Minimum|最小|Mínimo|Minimum|Minimum|Минимум|Mínimo
-max|较大值|Maximum|最大|Máximo|Maximum|Maximum|Максимум|Máximo
+min|最小值|Minimum|最小|Mínimo|Minimum|Minimum|Минимум|Mínimo
+max|最大值|Maximum|最大|Máximo|Maximum|Maximum|Максимум|Máximo
 instruction|写作要求|Instructions|指示|Instrucciones|Consignes|Anweisungen|Инструкции|Instruções
 widthPx|宽度 px|Width px|幅 px|Ancho px|Largeur px|Breite px|Ширина px|Largura px
 heightPx|高度 px|Height px|高さ px|Alto px|Hauteur px|Höhe px|Высота px|Altura px
@@ -58,6 +102,7 @@ fadeSec|淡入淡出（秒）|Fade in/out (s)|フェード（秒）|Fundido (s)|
 frame|注释框|Comment frame|コメント枠|Marco de comentario|Cadre de commentaire|Kommentarrahmen|Рамка комментария|Quadro de comentário
 addFrame|添加注释框|Add comment frame|コメント枠を追加|Añadir marco|Ajouter un cadre|Rahmen hinzufügen|Добавить рамку|Adicionar quadro
 editFrame|编辑注释框|Edit comment frame|コメント枠を編集|Editar marco|Modifier le cadre|Rahmen bearbeiten|Изменить рамку|Editar quadro
+addSubtitle|添加副标题|Add subtitle|サブタイトルを追加|Añadir subtítulo|Ajouter un sous-titre|Untertitel hinzufügen|Добавить подзаголовок|Adicionar subtítulo
 frameNote|写下这一组的用途、步骤或注意事项|Add a note about this group|グループの用途や手順を入力|Añade una nota sobre el grupo|Ajouter une note sur ce groupe|Notiz zur Gruppe|Заметка к этой группе|Adicione uma nota sobre o grupo
 frameColor|注释框颜色|Frame color|枠の色|Color del marco|Couleur du cadre|Rahmenfarbe|Цвет рамки|Cor do quadro
 frameHint|拖标题可移动框内完整包含的节点。按住 Alt 拖动只移框，拖右下角调整大小。|Drag the title to move all fully enclosed nodes. Alt-drag to move only the frame. Drag the bottom right to resize.|タイトルで枠内のノードを移動。Alt で枠のみ移動。右下でサイズ変更。|Arrastra el título para mover los nodos dentro. Alt mueve solo el marco. Ajusta el tamaño desde la esquina inferior derecha.|Faites glisser le titre pour déplacer les nœuds inclus. Alt déplace le cadre seul. Redimensionnez par le coin inférieur droit.|Titel zieht alle enthaltenen Knoten mit. Alt verschiebt nur den Rahmen. Größe unten rechts ändern.|Тяните заголовок для переноса всех вложенных узлов, с Alt только рамки. Размер меняется за правый нижний угол.|Arraste o título para mover os nós contidos. Alt move só o quadro. Redimensione pelo canto inferior direito.
@@ -111,7 +156,7 @@ on|开启|On|オン|Activado|Activé|Ein|Вкл.|Ativado
 off|关闭|Off|オフ|Desactivado|Désactivé|Aus|Выкл.|Desativado
 aspect|宽高比|Aspect ratio|縦横比|Relación de aspecto|Format d’image|Seitenverhältnis|Соотношение сторон|Proporção
 tier|分辨率档位|Resolution|解像度|Resolución|Résolution|Auflösung|Разрешение|Resolução
-text|文字|Text|テキスト|Texto|Texte|Text|Текст|Texto
+text|文本|Text|テキスト|Texto|Texte|Text|Текст|Texto
 image|图片|Image|画像|Imagen|Image|Bild|Изображение|Imagem
 audio|音频|Audio|音声|Audio|Audio|Audio|Аудио|Áudio
 video|视频|Video|動画|Vídeo|Vidéo|Video|Видео|Vídeo
@@ -124,7 +169,7 @@ audioNode|音频生成|Generate audio|音声生成|Generar audio|Générer du so
 videoNode|视频生成|Generate video|動画生成|Generar vídeo|Générer une vidéo|Video erzeugen|Создать видео|Gerar vídeo
 input|输入|Input|入力|Entrada|Entrée|Eingang|Вход|Entrada
 output|输出|Output|出力|Salida|Sortie|Ausgang|Выход|Saída
-sources|素材|Sources|素材|Recursos|Sources|Quellen|Материалы|Fontes
+sources|输入素材|Sources|入力素材|Fuentes|Sources|Quellen|Источники|Fontes
 nodes|生成节点|Generators|生成ノード|Generadores|Générateurs|Generatoren|Генераторы|Geradores
 add|添加节点|Add node|ノードを追加|Añadir nodo|Ajouter un nœud|Knoten hinzufügen|Добавить узел|Adicionar nó
 welcome|从一个节点开始|Start with a node|ノードから始めましょう|Empieza con un nodo|Commencez par un nœud|Mit einem Knoten beginnen|Начните с узла|Comece com um nó
@@ -245,7 +290,7 @@ drag|拖动|Drag|ドラッグ|Arrastrar|Glisser|Ziehen|Тянуть|Arrastar
 marquee|框选节点|Box select|範囲選択|Seleccionar área|Sélection par zone|Rahmenauswahl|Рамка выделения|Selecionar área
 multi|多选|Multi-select|複数選択|Selección múltiple|Sélection multiple|Mehrfachauswahl|Множественный выбор|Seleção múltipla
 click|单击|Click|クリック|Clic|Clic|Klick|Щелчок|Clique
-linkHint|拖动同色端口连线，拖向空白处可新建节点|Drag between matching ports, or drop on empty space to add a node.|同色の端子を接続。空白へドラッグするとノードを追加できます。|Une puertos del mismo color o suelta en el fondo para crear un nodo.|Reliez les ports de même couleur ou déposez dans le vide pour créer un nœud.|Gleichfarbige Anschlüsse verbinden oder ins Leere ziehen, um Knoten anzulegen.|Соедините разъёмы одного цвета или тяните на фон для создания узла.|Conecte portas da mesma cor ou solte no fundo para criar um nó.
+linkHint|连接高亮端口，或拖到空白处添加节点|Connect a highlighted port or drop on empty space to add a node|強調された端子につなぐか、空白にドロップして追加|Conecta un puerto resaltado o suelta en un espacio vacío para añadir|Relier un port en surbrillance ou déposer dans le vide pour ajouter|Hervorgehobenen Anschluss verbinden oder im freien Bereich ablegen|Соедините с выделенным портом или отпустите на свободном месте|Conecte a uma porta destacada ou solte no espaço vazio para adicionar
 redHint|红色虚线表示输入失效，切回兼容的模型即可恢复|Red dashed links are inactive. Choose a compatible model to restore them.|赤い破線は無効です。対応モデルで復元できます。|Los enlaces rojos se reactivan al elegir un modelo compatible.|Un modèle compatible réactive les liens rouges en pointillés.|Rote gestrichelte Verbindungen werden mit passendem Modell wieder aktiv.|Красный пунктир неактивен. Выберите совместимую модель.|Linhas vermelhas voltam a funcionar com um modelo compatível.
 loading|正在加载画布…|Loading canvas…|読み込み中…|Cargando…|Chargement…|Wird geladen…|Загрузка…|Carregando…
 missing|需要安装前置插件 dsh-mo-anything|Install the dsh-mo-anything plugin|dsh-mo-anything が必要です|Instala dsh-mo-anything|Installez dsh-mo-anything|dsh-mo-anything installieren|Установите dsh-mo-anything|Instale dsh-mo-anything

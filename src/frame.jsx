@@ -2,17 +2,47 @@ import React from 'react';
 import { tints } from '../lib/frames.js';
 import { Button, Icon } from './icons.jsx';
 
+function InlineField({ui,frame,edit}) {
+  const {editor,t}=ui;
+  const ref=React.useRef(null);
+  const cancel=React.useRef(false);
+  const title=edit.field==='title';
+  const Control=title?'input':'textarea';
+  React.useLayoutEffect(()=>{ref.current.focus({preventScroll:true});ref.current.select();},[]);
+  return <Control ref={ref} defaultValue={frame[edit.field]} aria-label={t(title?'rename':'frameNote')}
+    className={title?'mi-frame-title':'mi-frame-note'} maxLength={title?120:2000} rows={title?undefined:1}
+    onPointerDown={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()}
+    onKeyDown={e=>{
+      e.stopPropagation();
+      if(e.nativeEvent.isComposing || !(e.key==='Escape' || e.key==='Enter' && (title || !e.shiftKey))) return;
+      e.preventDefault();
+      cancel.current=e.key==='Escape';
+      e.currentTarget.blur();
+      ui.focus();
+    }}
+    onBlur={e=>{
+      const value=e.currentTarget.value.trim() || (title?frame.title:'');
+      if(!cancel.current && value!==frame[edit.field]) editor.patchFrame(frame.id,{[edit.field]:value},edit.group);
+      ui.editFrame(null);
+    }}/>;
+}
+
 export function Frame({ui,frame:f,selected}) {
   const {t,editor}=ui;
   const {nodes}=editor.contents(f.id);
   const edit=()=>{editor.selectFrame(f.id);if(!editor.locked) ui.dialog('editFrame',f.id);};
   const play=()=>{editor.selectFrame(f.id);ui.run(editor.targets(nodes),true);};
   const name=f.title || t('frame');
+  const editing=ui.editingFrame?.id===f.id ? ui.editingFrame : null;
   return <div className={'mi-frame'+(selected?' is-selected':'')} data-frame={f.id}
     style={{width:f.width,height:f.height,transform:'translate('+f.x+'px,'+f.y+'px)','--tint':tints[f.color]}}>
-    <header title={f.note?name+'\n'+f.note:t('frameHint')} onDoubleClick={e=>{e.stopPropagation();edit();}}>
+    <header title={f.note?name+'\n'+f.note:t('frameHint')} onDoubleClick={e=>{e.stopPropagation();if(!e.target.closest('[data-frame-field]')) edit();}}>
       <Icon name="frame" size={17}/>
-      <div><strong>{name}</strong>{f.note && <small>{f.note}</small>}</div>
+      <div>
+        {editing?.field==='title' ? <InlineField ui={ui} frame={f} edit={editing}/> : <strong data-frame-field="title">{name}</strong>}
+        {editing?.field==='note' ? <InlineField ui={ui} frame={f} edit={editing}/> :
+          (f.note || selected) && <small data-frame-field="note">{f.note || t('addSubtitle')}</small>}
+      </div>
       <span>{nodes.length}</span>
       <Button icon="play" size={13} label={t('runFrame')} disabled={editor.locked || !editor.targets(nodes).length} onClick={play}/>
       <Button icon="edit" size={14} label={t('editFrame')} disabled={editor.locked} onClick={edit}/>

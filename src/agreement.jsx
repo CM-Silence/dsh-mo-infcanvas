@@ -148,7 +148,8 @@ export function AgreementGate({api,dark,t,children}) {
       throw Object.assign(new Error('termsMismatch'),{code:'termsMismatch'});
     set({accepted:true});
   }
-  return <section className="mi-root mi-locked" data-theme={dark?'dark':'light'} aria-label={t('tab')}>
+  const reading = state.code === 'loading' || state.code === 'termsRequired';
+  return <section className="mi-root mi-locked" data-mi-reading={reading || undefined} data-theme={dark?'dark':'light'} aria-label={t('tab')}>
     <Gate code={state.code} retry={retry} t={t}/>
     {state.ticket && <TermsDialog t={t} key={state.ticket+language} accept={accept} reload={retry}
       close={()=>set({code:'termsRequired'})}/>}

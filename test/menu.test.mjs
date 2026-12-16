@@ -19,9 +19,9 @@ function matches(n,side,kind,port=kind,count=0) {
   return nodeGroups(editor,{side,id:n?.id,kind,port}).flatMap(group=>group.rows.map(row=>row.key));
 }
 
-test('the five menu categories expose every node once and remain searchable in all languages',()=>{
+test('the menu categories expose every node once and remain searchable in all languages',()=>{
   const groups=nodeGroups({});
-  assert.deepEqual(groups.map(g=>g.key),['nodes','sources','processors','dataTools','localMedia']);
+  assert.deepEqual(groups.map(g=>g.key),['nodes','sources','processors','dataTools','math','numberCompare','logic','conditions','localMedia']);
   const rows=groups.flatMap(g=>g.rows);
   assert.deepEqual(rows.map(item=>item.key).sort(),[
     ...MEDIA.map(k=>k+'Node'),...TYPES.map(k=>k+'Source'),'join','format',...roles
@@ -74,5 +74,16 @@ test('menu placement stays inside the visible scrolled region at each corner and
         }
       }
     }
+  }
+});
+
+test('operator symbols and names resolve to one operation in every language',()=>{
+  const rows=nodeGroups({}).flatMap(g=>g.rows);
+  const cases={'+':'sum','-':'subtract','/':'divide','*':'multiply','>':'greater','>=':'greaterEqual',
+    '<':'less','<=':'lessEqual','=':'equal','!=':'notEqual','!':'not','&&':'and','||':'or','XOR':'xor',
+    'NOT':'not','**':'power','异或':'xor','与':'and','非':'not'};
+  for(const language of Object.values(messages)) for(const [query,role] of Object.entries(cases)){
+    const found=searchRows(rows,query,key=>language[key]);
+    assert.deepEqual(found.map(n=>n.role),[role],query);
   }
 });

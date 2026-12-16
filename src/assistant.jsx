@@ -203,7 +203,7 @@ function useSeat(root, expanded, gate, editor) {
   return { seat, short };
 }
 
-export function Assistant({ root, editor, expanded, gate, host, t, attach, stage }) {
+export function Assistant({ root, editor, expanded, gate, reading, host, t, attach, stage }) {
   const { seat, short } = useSeat(root, expanded, gate, editor);
   const [open, show] = React.useState(false);
   const [chat, showChat] = React.useState(false);
@@ -219,10 +219,14 @@ export function Assistant({ root, editor, expanded, gate, host, t, attach, stage
   React.useEffect(() => {
     if (pending) { show(true); showChat(true); }
   }, [pending]);
+  // A running task or a new workflow suggestion can reopen the chat during review.
+  React.useLayoutEffect(() => {
+    if (reading && (open || chat)) { show(false); showChat(false); }
+  }, [reading, open, chat]);
   // In a very short split pane, show one surface at a time so the chat
   // always has enough room for messages and the input can always be reached.
-  const visible = (open && !(short && chat)) || pending;
-  const transcript = chat && !(short && pending);
+  const visible = !reading && ((open && !(short && chat)) || pending);
+  const transcript = !reading && chat && !(short && pending);
   React.useLayoutEffect(() => {
     if (!seat || !visible || pending) return;
     seat.querySelector('[data-composer-input]')?.focus({preventScroll:true});

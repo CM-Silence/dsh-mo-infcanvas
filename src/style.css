@@ -28,6 +28,7 @@
   --bg:#f5f7fa; --card:#fff; --base:#fff; --surface:#f3f5f8; --inside:#f7f9fb; --ghost:#e8edf4;
   --ink:#1b2333; --muted:#5e6a7c; --light:#748096; --edge:#d8dee8; --line:#e6eaf0; --dot:#d6dce5;
   --primary:#346be3; --accent:#2f67e2; --press:#e7efff; --danger:#cf3040; --good:#23a77f;
+  --number:#007b97; --boolean:#c03a76; --enum:#ae5415;
   --text:#148565; --image:#3975dd; --video:#895ed5; --audio:#bd7413; --node-shadow:0 4px 12px #1523440b,0 1px 2px #15234408;
   --float-shadow:0 5px 18px #15234411,0 1px 3px #15234409; --popup-shadow:0 14px 48px #10234426,0 2px 6px #10234412;
   color-scheme:light;
@@ -40,10 +41,14 @@
   --bg:#151619; --card:#24262b; --base:#1d1f23; --surface:#303238; --inside:#1b1d21; --ghost:#383b42;
   --ink:#eef0f5; --muted:#b0b6c2; --light:#9098a7; --edge:#3b3e46; --line:#33363d; --dot:#32353c;
   --primary:#77a6ff; --accent:#426fdb; --press:#273a5b; --danger:#ff6575; --good:#56d1a4;
+  --number:#47d5fa; --boolean:#ff86ba; --enum:#ff9657;
   --text:#50d4ad; --image:#7faaff; --video:#b193fa; --audio:#f0bc63;
   --node-shadow:0 5px 14px #0002,0 1px 3px #0002; --float-shadow:0 6px 20px #0003,0 2px 4px #0002;
   --popup-shadow:0 16px 54px #0007,0 3px 12px #0003; color-scheme:dark;
 }
+.mi-root [data-kind=number] { --type:var(--number) }
+.mi-root [data-kind=boolean] { --type:var(--boolean) }
+.mi-root [data-kind=enum] { --type:var(--enum) }
 .mi-root [data-kind=text] { --type:var(--text) }
 .mi-root [data-kind=image] { --type:var(--image) }
 .mi-root [data-kind=audio] { --type:var(--audio) }

@@ -83,7 +83,7 @@ test('prompt wire takes exclusive precedence and disconnect restores the manual 
 
 test('switching models keeps incompatible media and option wires visible, reversible and non-executable', () => {
   const a=node('image','source',{asset:'ref.png'}), b=node('image','generate',{prompt:'draw'});
-  const steps=node('text','source',{prompt:'22'});
+  const steps=node('number','sum',{params:{a:'22',b:'0'}});
   const image=edge(a,b), value=edge(steps,b,'option:steps');
   const board=graph([a,b,steps],[image,value]);
   const retained=JSON.stringify(board.edges);
@@ -91,7 +91,8 @@ test('switching models keeps incompatible media and option wires visible, revers
   assert.equal(state.invalid.size,0);
   assert.equal(requestFor(b,state).options.steps,22);
   assert.deepEqual(layoutOf(b,state).visible.map(f=>f.port),['option:steps']);
-  assert.equal(layoutOf({...b,expanded:true},state).visible.length,9);
+  assert.equal(layoutOf({...b,expanded:true},state).visible.length,8);
+  assert.deepEqual(layoutOf(b,state).prompts.map(f=>f.port),['negative']);
   Object.assign(b,modelPatch(basic));
   state=inspect(board,catalog);
   assert.equal(state.invalid.size,2);
@@ -104,7 +105,7 @@ test('switching models keeps incompatible media and option wires visible, revers
   Object.assign(b,modelPatch(edit));
   assert.equal(inspect(board,catalog).invalid.size,0);
   assert.deepEqual(planRun(board,catalog,[b.id]),[b.id]);
-  steps.prompt='51';
+  steps.params.a='51';
   assert.equal(inspect(board,catalog).invalid.get(value.id),'badOption');
 });
 

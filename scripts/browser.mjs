@@ -3,6 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
 import { fixture, imageModel, blockedModel, assetModel, png } from './fixture.mjs';
+import { checkTypes } from './typed-smoke.mjs';
 import { checkAgreement } from './agreement-smoke.mjs';
 import { checkMenu } from './menu-smoke.mjs';
 import { checkTools } from './tools-smoke.mjs';
@@ -85,7 +86,7 @@ try {
     const hit = css('.mi-wire[data-kind=text] .mi-wire-point');
     await page.mouse.click(...await point(hit),{ button:'right' });
     await css('.mi-menu-row.is-danger').click();
-    assert.ok(await img.locator('textarea').isEditable());
+    assert.ok(await img.locator('[data-input=text] textarea').isEditable());
   };
   const promptPort = img.locator('[data-port=in][data-field=text]');
   const textOut = text.locator('[data-port=out]');
@@ -98,7 +99,7 @@ try {
     wireColors.add(stroke);
   }
   async function verifyPins() {
-    const promptBox = await img.locator('textarea').boundingBox();
+    const promptBox = await img.locator('[data-input=text] textarea').boundingBox();
     const [x,y] = await point(promptPort);
     assert.ok(promptBox.x > x && promptBox.x - x < 21 && y > promptBox.y && y < promptBox.y + promptBox.height);
     for (const pin of [textOut,promptPort]) {
@@ -109,7 +110,7 @@ try {
       assert.equal(fill,outline);
       assert.equal(fill,await css('.mi-wire[data-kind=text] .mi-wire-main').evaluate(el => getComputedStyle(el).stroke));
     }
-    assert.ok(await img.locator('textarea').isDisabled());
+    assert.ok(await img.locator('[data-input=text] textarea').isDisabled());
   }
   async function choose(scope, label) {
     await scope.locator('.mi-model').click();
@@ -125,6 +126,7 @@ try {
   await css('.mi-welcome').waitFor();
   const frames = await drawSamples(page,samples);
   await checkMenu({page,css,shot,waitSave});
+  if(!process.env.MI_MENU_ONLY) await checkTypes({page,f,css,shot,point,drag,waitSave});
   if(!process.env.MI_MENU_ONLY) await checkTools({page,f,samples,css,btn,shot,drag,point,waitSave});
   assert.deepEqual(errors,[]);
   if(!process.env.MI_TOOLS_ONLY && !process.env.MI_MENU_ONLY) await regression();
@@ -141,7 +143,7 @@ try {
   const upstream = '山谷里的清晨，蓝色薄雾，逆光。胶片质感，保留远山的轮廓。';
   await text.locator('textarea').fill(upstream);
   await verifyPins();
-  assert.equal(await img.locator('textarea').inputValue(),upstream);
+  assert.equal(await img.locator('[data-input=text] textarea').inputValue(),upstream);
   await clip.locator('textarea').fill('镜头沿河面缓慢推进，水面泛起涟漪');
   await choose(img, imageModel);
   await shot('template');
@@ -156,29 +158,29 @@ try {
   await checkSolid('image');
   await checkSolid('text');
   await img.locator('.mi-preset select').selectOption('fixed');
-  assert.equal(await img.locator('textarea').isEditable(),false);
+  assert.equal(await img.locator('[data-input=text] textarea').isEditable(),false);
   assert.ok(await promptPort.isDisabled());
-  assert.equal(await img.locator('textarea').inputValue(),'Exact words.');
+  assert.equal(await img.locator('[data-input=text] textarea').inputValue(),'Exact words.');
   assert.equal(await css('.mi-wire.is-broken').count(),1);
   await shot('fixed');
   await img.locator('.mi-preset select').selectOption('replace');
   await verifyPins();
-  await img.locator('.mi-prompt-open').click();
+  await img.locator('[data-input=text] .mi-prompt-open').click();
   assert.equal(await css('.mi-dialog-openPrompt textarea').count(),0);
   assert.equal(await css('.mi-dialog-openPrompt .mi-recipe').last().innerText(),'Before ' + upstream + ' and ' + upstream);
   await page.keyboard.press('Escape');
   await disconnectText();
-  await img.locator('.mi-prompt-open').click();
+  await img.locator('[data-input=text] .mi-prompt-open').click();
   await css('.mi-long-prompt').fill('胶片质感，保留远山的轮廓');
   await btn('采用').click();
-  assert.equal(await img.locator('textarea').inputValue(),'胶片质感，保留远山的轮廓');
+  assert.equal(await img.locator('[data-input=text] textarea').inputValue(),'胶片质感，保留远山的轮廓');
   await img.locator('.mi-ai').click();
   await page.waitForFunction(() => document.querySelector('.mi-suggestion')?.value === 'Edited prompt');
   await btn('采用').click();
-  assert.equal(await img.locator('textarea').inputValue(),'Edited prompt');
+  assert.equal(await img.locator('[data-input=text] textarea').inputValue(),'Edited prompt');
   await drag(await point(textOut), await point(promptPort));
   await verifyPins();
-  assert.equal(await img.locator('textarea').inputValue(),upstream);
+  assert.equal(await img.locator('[data-input=text] textarea').inputValue(),upstream);
   await clip.locator('.mi-expand-fields').click();
   await clip.locator('[data-input="option:batch"] input').fill('2');
   await shot('parameters');
@@ -210,7 +212,7 @@ try {
   await css('.mi-stage').focus();
   await page.keyboard.press('Home');
   await shot('generated');
-  assert.equal(await img.locator('textarea').inputValue(),upstream);
+  assert.equal(await img.locator('[data-input=text] textarea').inputValue(),upstream);
   await css('.mi-stage').focus();
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Control+d');
@@ -269,12 +271,12 @@ try {
   await css('.mi-menu-add').waitFor();
   await page.keyboard.press('Escape');
   await disconnectText();
-  assert.equal(await img.locator('textarea').inputValue(),'Edited prompt');
-  await img.locator('textarea').focus();
+  assert.equal(await img.locator('[data-input=text] textarea').inputValue(),'Edited prompt');
+  await img.locator('[data-input=text] textarea').focus();
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Backspace');
   assert.equal(await css('.mi-node').count(),3);
-  await img.locator('textarea').fill('静谧的蓝色山谷');
+  await img.locator('[data-input=text] textarea').fill('静谧的蓝色山谷');
   await waitSave();
   await page.evaluate(() => window.renderView('zh','session-2'));
   await css('.mi-welcome').waitFor();
@@ -421,10 +423,17 @@ try {
   const batchPort = clip.locator('[data-field="option:batch"]');
   assert.equal(await batch.isEditable(),true);
   assert.ok(Math.abs((await point(batch))[1]-(await point(batchPort))[1]) < 2);
+  assert.equal(await batchPort.getAttribute('data-kind'),'number');
   await drag(await point(textOut),await point(batchPort));
-  assert.ok(await batch.isDisabled());
-  assert.equal(await css('.mi-wire.is-broken').count(),1);
+  assert.ok(await batch.isEditable());
+  assert.equal(await css('.mi-wire').count(),2);
   await text.locator('textarea').fill('2');
+  await drag(await point(batchPort),[120,166]);
+  await css('.mi-menu-add input').fill('+');
+  await css('.mi-menu-add [data-node-role=sum]').click();
+  await btn('自动排列').click();
+  await css('.mi-node[data-role=sum] [data-param=a]').fill('2');
+  assert.ok(await batch.isDisabled());
   assert.equal(await css('.mi-wire.is-broken').count(),0);
   await clip.locator('.mi-expand-fields').click();
   assert.equal(await batch.inputValue(),'2');
@@ -463,7 +472,11 @@ try {
     assert.ok(Math.abs((await point(control))[1] - (await point(port))[1]) < 2,name);
   }
   await clip.locator('[data-input="option:fps"] input').fill('30');
-  await clip.locator('[data-input="option:wide"] select').selectOption('false');
+  const wide=clip.locator('[data-input="option:wide"] input[type=checkbox]');
+  assert.ok(await wide.evaluate(el=>el.indeterminate));
+  await wide.check();
+  await wide.uncheck();
+  assert.ok(!await wide.evaluate(el=>el.indeterminate));
   await clip.locator('[data-input="option:style"] input').fill('[]');
   await clip.locator('.mi-field-line.is-broken').waitFor();
   await clip.locator('[data-input="option:style"] input').fill('{"mode":2}');
@@ -492,7 +505,7 @@ try {
   const workflow = await readFile(await (await downloaded).path());
   assert.doesNotMatch(workflow.toString(),/private-test-key|apiKey|127\.0\.0\.1|baseUrl/);
   const exported = JSON.parse(workflow.toString());
-  assert.equal(exported.nodes.length,4);
+  assert.equal(exported.nodes.length,5);
   assert.equal(exported.edges.length,2);
   await page.evaluate(() => window.renderView('zh','session-import'));
   await css('.mi-welcome').waitFor();
@@ -503,7 +516,7 @@ try {
   await css('.mi-dialog-import .mi-primary').click();
   await clip.waitFor();
   assert.equal(await css('.mi-wire').count(),2);
-  assert.equal(await clip.locator('[data-input="option:wide"] select').inputValue(),'false');
+  assert.deepEqual(await wide.evaluate(el=>[el.checked,el.indeterminate]),[false,false]);
   assert.equal(await clip.locator('[data-input="option:notes"] input').inputValue(),'落日余晖');
   assert.equal(await formatted.locator('.mi-combined').innerText(),'中景 ｜ 2，薄雾，逆光。中景');
   await css('.mi-stage').focus();

@@ -1,12 +1,12 @@
 import { descendants, inspect, uid, readBoard } from '../lib/graph.js';
 import { expansionLimit, executes } from '../lib/tools.js';
 import { FRAME_MAX, FRAME_MIN, tints } from '../lib/frames.js';
-import { arrange, bounds, heightOf, WIDTH } from './layout.js';
+import { arrange, bounds, heightOf, widthOf } from './layout.js';
 
 const header=42;
 export const wrap=(box, pad=30)=>({x:box.x-pad,y:box.y-pad-header,width:box.width+pad*2,height:box.height+header+pad*2});
 export function includes(frame,node,index) {
-  const w=node.width ?? WIDTH, h=node.height ?? heightOf(node,index);
+  const w=widthOf(node), h=node.height ?? heightOf(node,index);
   return node.x>=frame.x-0.01 && node.y>=frame.y+header-0.01 &&
     node.x+w<=frame.x+frame.width+0.01 && node.y+h<=frame.y+frame.height+0.01;
 }
@@ -16,14 +16,15 @@ export function members(board,frame,index) {
     frames:(board.frames||[]).filter(f=>f!==frame && includes(frame,f,index))
   };
 }
-export function framed(board,selected,index,at,title) {
+export function framed(board,selected,index,at,title,frameIds=[]) {
   const chosen=new Set(selected);
   const nodes=board.nodes.filter(n=>chosen.has(n.id));
   const nested=(board.frames||[]).filter(frame=>{
+    if(frameIds.includes(frame.id)) return true;
     const content=members(board,frame,index).nodes;
     return content.length && content.every(n=>chosen.has(n.id));
   });
-  const geometry=nodes.length ? wrap(bounds([...nodes,...nested],index)) : {x:at.x,y:at.y,width:530,height:340};
+  const geometry=nodes.length || nested.length ? wrap(bounds([...nodes,...nested],index)) : {x:at.x,y:at.y,width:530,height:340};
   return {...geometry,id:uid(),title,note:'',color:(board.frames?.length||0)%tints.length};
 }
 export function resizeFrame(frame,dx,dy) {

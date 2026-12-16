@@ -71,11 +71,18 @@
   background:color-mix(in srgb,var(--tint) 20%,var(--card)); border-radius:15px 15px 0 0;
   border-bottom:1px solid color-mix(in srgb,var(--tint) 25%,transparent);
 }
-.mi-root .mi-world[data-overview] .mi-frame header strong { font-size:var(--mi-caption); line-height:1.05; font-weight:650 }
-.mi-root .mi-world[data-overview] .mi-frame header small,
+.mi-root .mi-world[data-overview] .mi-frame:not(.is-selected) header strong { font-size:var(--mi-caption); line-height:1.05; font-weight:650 }
+.mi-root .mi-world[data-overview] .mi-frame:not(.is-selected) header small,
 .mi-root .mi-world[data-overview] .mi-frame header:not(:hover) :is(.mi-btn,span,.mi-icon) { display:none }
 .mi-root .mi-world[data-overview] .mi-frame header { padding-inline:16px; height:48px }
 .mi-root .mi-world[data-overview] .mi-resize-frame { transform:scale(1.5); transform-origin:right bottom }
+.mi-root .mi-frame [data-frame-field] { cursor:default }
+.mi-root .mi-frame :is(.mi-frame-title,.mi-frame-note) {
+  display:block; width:100%; padding:0 4px; resize:none; color:var(--ink); background:var(--inside);
+  border-radius:4px; border:0; outline:1px solid var(--tint); cursor:text; user-select:text;
+}
+.mi-root .mi-frame .mi-frame-title { font-size:14px; line-height:20px; height:20px; font-weight:650 }
+.mi-root .mi-frame .mi-frame-note { font-size:12px; line-height:17px; height:17px; white-space:pre; scrollbar-width:none }
 .mi-root .mi-frame header:active { cursor:grabbing }
 .mi-root .mi-frame header>div { flex:1; min-width:0; text-align:left }
 .mi-root .mi-frame header strong, .mi-root .mi-frame header small { display:block; text-overflow:ellipsis; overflow:hidden; white-space:nowrap }
@@ -92,4 +99,63 @@
 @container (height < 360px) {
   .mi-root .mi-palette { top:calc(50% - 16px); max-height:calc(100% - 55px); overflow:auto; scrollbar-width:none }
   .mi-root .mi-palette > * { flex-shrink:0 }
+}
+
+.mi-root .mi-node .mi-scalar-result { color:var(--type); font-size:12px; font-weight:600; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.mi-root .mi-tool-line.is-inactive > span { opacity:.65 }
+.mi-root .mi-field-line.mi-enum-target > :is(div,select), .mi-root .mi-negative .mi-prompt-tools span {
+  text-overflow:ellipsis; overflow:hidden; white-space:nowrap; min-width:0; font-size:12px;
+}
+.mi-root .mi-field-line.mi-enum-target > div { padding:0 5px; color:var(--muted) }
+.mi-root .mi-negative .mi-prompt-tools span { color:var(--muted); padding-left:4px }
+.mi-root .mi-dialog .mi-negative textarea { width:100%; padding:8px; resize:vertical }
+
+.mi-root .mi-node.mi-convert { min-width:0; display:grid; place-items:center; cursor:grab; border-radius:14px; color:var(--muted) }
+.mi-root .mi-node.mi-convert:active { cursor:grabbing }
+.mi-root .mi-node.mi-convert.is-broken { border-color:var(--danger); color:var(--danger) }
+
+/* A native checkbox keeps keyboard, focus and indeterminate state available
+   both in the node and in the model settings dialog. */
+.mi-root .mi-checkbox { flex:1; min-width:0; display:flex; align-items:center; gap:3px }
+.mi-root .mi-checkbox label { display:flex; min-width:0; align-items:center; gap:8px; flex:1; height:27px; cursor:pointer }
+.mi-root .mi-checkbox label span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.mi-root .mi-checkbox label:has(:disabled) { cursor:not-allowed; color:var(--muted) }
+.mi-root .mi-checkbox label:has(:indeterminate) { color:var(--muted) }
+.mi-root .mi-checkbox .mi-inherit { height:24px; width:24px }
+.mi-root .mi-field-line .mi-checkbox input[type=checkbox] {
+  appearance:auto; cursor:inherit; flex:none; width:16px; height:16px; padding:0;
+  border:0; accent-color:var(--boolean); background:none
+}
+.mi-root .mi-field-line .mi-checkbox input:focus-visible { outline:2px solid var(--primary); outline-offset:2px }
+.mi-root .mi-field-line .mi-checkbox input:indeterminate { accent-color:var(--muted) }
+
+/* The live result and output pin sit half way down the list of operands. */
+.mi-root .mi-operation .mi-head { height:36px; gap:5px; padding:0 5px 0 9px }
+.mi-root .mi-operation .mi-head strong { margin-right:auto; font-size:12.5px }
+.mi-root .mi-operation .mi-head .mi-btn { height:23px; width:23px }
+.mi-root .mi-operation .mi-head .mi-add-operand { color:var(--type) }
+.mi-root .mi-op-symbol {
+  color:var(--type); background:color-mix(in srgb,var(--type) 11%,transparent);
+  display:inline-flex; align-items:center; justify-content:center; min-width:25px; height:21px; padding:0 4px;
+  flex:none; border-radius:5px; font:600 12px/1 ui-monospace,Consolas,monospace; letter-spacing:-.3px;
+}
+.mi-root .mi-menu-row .mi-op-symbol { min-width:38px; font-size:12px }
+.mi-root .mi-operation .mi-content { padding:0 13px 8px; gap:6px }
+.mi-root .mi-operation .mi-field-line { height:28px; width:54%; gap:6px }
+.mi-root .mi-operation .mi-field-line > span { width:13px; text-align:center; font:12px ui-monospace,Consolas,monospace }
+.mi-root .mi-operation .mi-field-line input:not([type=checkbox]) { height:28px; padding:3px 6px; font-variant-numeric:tabular-nums }
+.mi-root .mi-operation .mi-issue { height:28px; line-height:14px }
+.mi-root .mi-operation .mi-issue span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.mi-root .mi-operation .mi-op-output {
+  position:absolute; right:14px; max-width:35%; transform:translateY(-50%); display:flex;
+  align-items:center; color:var(--type); gap:4px; font-variant-numeric:tabular-nums
+}
+.mi-root .mi-operation .mi-op-output .mi-square { width:19px; height:23px }
+.mi-root .mi-operation .mi-op-output output { cursor:default }
+
+.mi-root .mi-condition .mi-head { height:38px; gap:7px; padding:0 7px 0 10px }
+.mi-root .mi-condition .mi-head .mi-chip { width:22px; height:22px }
+.mi-root .mi-condition .mi-scalar-result { margin-left:auto; text-align:right; padding-right:3px }
+.mi-root .mi-operation .mi-head .mi-add-operand:hover:not(:disabled) {
+  background:color-mix(in srgb,var(--type) 15%,transparent); color:var(--type)
 }

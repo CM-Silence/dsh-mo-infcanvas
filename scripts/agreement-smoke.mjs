@@ -8,9 +8,15 @@ export async function hostAgreement(page,shot) {
   const box = dialog.locator('input[type=checkbox]');
   assert.ok(!(await box.isChecked()));
   assert.ok(await dialog.locator('.mi-terms-accept').isDisabled());
+  const seat = page.locator('[data-conversation-scroll]:has(.mi-locked) > [data-composer-seat]');
+  await seat.waitFor({state:'attached'});
+  assert.ok(!await seat.isVisible(), 'Native composer must be hidden before acceptance');
   await shot('host-agreement');
   await dialog.locator('.mi-terms-decline').click();
-  await page.locator('.mi-locked .mi-gate .mi-btn').click();
+  const retry = page.locator('.mi-locked .mi-gate .mi-btn');
+  await retry.waitFor();
+  assert.ok(!await seat.isVisible(), 'Declining should keep the composer tucked away');
+  await retry.click();
   await box.check();
   await dialog.locator('.mi-terms-accept:enabled').click({timeout:(READING_SECONDS+8)*1000});
   await dialog.waitFor({state:'detached'});
@@ -87,7 +93,13 @@ export async function checkAgreement({page,css,shot,btn}) {
       return r>g*1.35 && r>b*1.35 && Number(style.fontWeight)>=600 && contrast>=4.5;
     }));
     assert.equal(await dialog.locator('details, header small, header svg').count(),0);
-    assert.equal(await dialog.locator('section .mi-terms-example').count(),3);
+    const examples = dialog.locator('section .mi-terms-example');
+    assert.deepEqual(await examples.allTextContents(),[messages[lang].termsExampleCost,messages[lang].termsExampleService]);
+    assert.ok(await examples.evaluateAll(rows=>rows.every(row=>{
+      const detail = getComputedStyle(row.previousElementSibling);
+      const example = getComputedStyle(row);
+      return ['fontFamily','fontSize','fontWeight','lineHeight','color'].every(key=>detail[key]===example[key]);
+    })),lang+' examples should match clause text');
     assert.equal(await dialog.locator('header').innerText(),messages[lang].termsTitle);
     assert.ok(!(await dialog.innerText()).includes('CM-Silence'));
     assert.ok((await dialog.locator('section').last().innerText()).includes('NOTICE'));

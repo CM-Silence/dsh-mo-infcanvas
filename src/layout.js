@@ -1,8 +1,18 @@
 import { clamp, generating, MAX_ZOOM, MIN_ZOOM, output, sockets } from '../lib/graph.js';
-import { specFor } from '../lib/tools.js';
+import { specFor, wired } from '../lib/tools.js';
 import { combining, parameter, partKey, portOf } from '../lib/fields.js';
 
 export const WIDTH = 298;
+export const COMPACT_WIDTH = 52;
+export const COMPACT_HEIGHT = 28;
+export function widthOf(node) {
+  const spec=specFor(node);
+  if(node.width!==undefined) return node.width;
+  if(spec?.auto) return COMPACT_WIDTH;
+  if(spec?.symbol) return spec.group==='logic' ? 196 : 224;
+  if(spec?.conditional) return 268;
+  return WIDTH;
+}
 export const PIN_Y = 64;
 export const ROW = 26;
 // Each immutable graph revision shares node geometry across wires, cards and map.
@@ -16,24 +26,33 @@ export function layoutOf(node,index) {
 }
 function toolLayout(node,spec,index) {
   const pins=new Map();
-  const top=81;
+  if(spec.symbol) {
+    const top=43, row=34;
+    spec.inputs.forEach((f,i)=>pins.set(f.key,top+14+i*row));
+    const out=top+14+(spec.inputs.length-1)*row/2;
+    return {pins,top,out,fields:spec.inputs,height:top+row*spec.inputs.length+4+(index?.issues.has(node.id)?34:0)};
+  }
+  const top=spec.conditional ? 47 : 81;
   if(spec.media) pins.set(spec.media,PIN_Y);
-  let y=top;
+  let y=top+(node.kind==='enum'?40:0);
   const fields=spec.inputs.map(field=>{
     const height=field.multiline==='long'?210:field.multiline?104:31;
-    if(!field.choices) pins.set(field.key,y+height/2+(field.multiline?11:0));
+    if(wired(field)) pins.set(field.key,y+height/2+(field.multiline?11:0));
     y+=height+9;
     return {...field,height};
   });
+  const previewY=y+38;
   if(node.role==='compare') y+=189;
   else if(node.kind==='text' && node.role!=='document') y+=85;
   else if(output(node) && spec.media) y+=node.kind==='audio'?61:169;
   if(index?.issues.has(node.id)) y+=37;
-  return {pins,top,fields,height:y+44};
+  const out=spec.conditional ? (node.kind==='text' ? previewY : y+15.5) : PIN_Y;
+  return {pins,top,out,fields,height:y+44};
 }
 
 function measure(node, index) {
   const spec=specFor(node);
+  if(spec?.auto) return {pins:new Map([[spec.inputs[0].key,COMPACT_HEIGHT/2]]),out:COMPACT_HEIGHT/2,height:COMPACT_HEIGHT};
   if(spec) return toolLayout(node,spec,index);
   if (combining(node)) {
     return { pins: new Map(node.parts.map((_,i) => [partKey(i), 96 + i * 40])),
@@ -47,12 +66,15 @@ function measure(node, index) {
   pins.set('text',top + 64);
   const fields = index?.fields.get(node.id) || [];
   const wired = new Set((index?.incoming.get(node.id) || []).map(portOf).filter(parameter));
-  const visible = fields.filter(field => node.expanded || wired.has(field.port));
+  const prompts = fields.filter(f=>f.multiline);
+  const options = fields.filter(f=>!f.multiline);
+  const visible = options.filter(field => node.expanded || wired.has(field.port));
   for (const port of wired) if (!fields.some(f => f.port === port)) visible.push({ port, unsupported: true });
-  visible.forEach((field,i) => pins.set(field.port,top + 172 + i * 40));
-  const height = top + 200 + visible.length * 40 + (output(node) ? node.kind === 'audio' ? 61 : 169 : 0)
+  prompts.forEach((field,i)=>pins.set(field.port,top + 176 + i*112));
+  visible.forEach((field,i) => pins.set(field.port,top + 172 + prompts.length*112 + i * 40));
+  const height = top + 200 + prompts.length*112 + visible.length * 40 + (output(node) ? node.kind === 'audio' ? 61 : 169 : 0)
     + (index?.issues.has(node.id) ? 34 : 0);
-  return { pins, height, top, fields, visible };
+  return { pins, height, top, fields:options, prompts, visible };
 }
 export const heightOf = (n,index) => layoutOf(n,index).height;
 
@@ -96,7 +118,7 @@ export function gridStyle(view, enabled = true) {
 }
 export function bounds(nodes,index) {
   const x = Math.min(...nodes.map(n => n.x)), y = Math.min(...nodes.map(n => n.y));
-  const right = Math.max(...nodes.map(n => n.x + (n.width??WIDTH)));
+  const right = Math.max(...nodes.map(n => n.x + widthOf(n)));
   const bottom = Math.max(...nodes.map(n => n.y + (n.height??heightOf(n,index))));
   return { x, y, width: right - x, height: bottom - y };
 }
@@ -132,6 +154,12 @@ export function arrange(board, index) {
       (columns[level(id)] ??= []).push(nodes.get(id));
     }
     const gap = 56;
+    const widths=columns.map(col=>Math.max(...col.map(widthOf)));
+    const offsets=[0];
+    for(let i=1;i<columns.length;i++) {
+      const gutter=widths[i]===COMPACT_WIDTH || widths[i-1]===COMPACT_WIDTH ? 54 : 108;
+      offsets.push(offsets[i-1]+widths[i-1]+gutter);
+    }
     const heights = columns.map(col => col.reduce((h,n) => h + gap + space(n), -gap));
     const height = Math.max(...heights);
     const chain = columns.every(col => col.length === 1);
@@ -151,9 +179,11 @@ export function arrange(board, index) {
         desired.set(node.id, points.reduce((sum,y) => sum + y, 0) / points.length);
       }
       col.sort((a,b) => (desired.get(a.id) ?? Infinity) - (desired.get(b.id) ?? Infinity) || a.y - b.y);
-      let y = chain ? top : top + (height - heights[x]) / 2;
+      let y = chain && widths[x]!==COMPACT_WIDTH ? top : top + (height - heights[x]) / 2;
       for (const node of col) {
-        placed.set(node.id, { ...node, x:x * (WIDTH + 108), y:Math.round(y) });
+        const left=offsets[x]+(widths[x]-widthOf(node))/2;
+        if(chain && specFor(node)?.auto && desired.has(node.id)) y=desired.get(node.id)-COMPACT_HEIGHT/2;
+        placed.set(node.id, { ...node, x:left, y:Math.round(y) });
         y += space(node) + gap;
       }
     }
@@ -162,11 +192,13 @@ export function arrange(board, index) {
   return { ...board, nodes: board.nodes.map(n => placed.get(n.id)) };
 }
 export function socketPoint(node, side, port, index) {
-  const y = side === 'out' ? PIN_Y : layoutOf(node,index).pins.get(port) ?? PIN_Y;
-  return { x: node.x + (side === 'out' ? WIDTH : 0), y: node.y + y };
+  const layout=layoutOf(node,index);
+  const y=(side==='out' ? layout.out : layout.pins.get(port)) ?? PIN_Y;
+  return { x: node.x + (side === 'out' ? widthOf(node) : 0), y: node.y + y };
 }
 export function curve(a, b) {
-  const dx = clamp(Math.abs(a.x - b.x) * .46 + Math.abs(a.y - b.y) * .14, 52, 320);
+  const reach = clamp(Math.abs(a.x - b.x) * .46 + Math.abs(a.y - b.y) * .14, 52, 320);
+  const dx = b.x>a.x ? Math.min(reach,(b.x-a.x)/2) : reach;
   return 'M' + a.x + ',' + a.y + ' C' + (a.x + dx) + ',' + a.y + ' ' + (b.x - dx) + ',' + b.y + ' ' + b.x + ',' + b.y;
 }
 // A wire skipping a column should still be visible and selectable. For
@@ -180,10 +212,10 @@ export function wireRoute(a,b,nodes,index) {
   let left=b.x,right=a.x,blocked=false;
   const intervals=[];
   for(const n of nodes) {
-    if(n.x<a.x+44 || n.x+WIDTH>b.x-44) continue;
+    if(n.x<a.x+44 || n.x+widthOf(n)>b.x-44) continue;
     const top=n.y-18,bottom=n.y+heightOf(n,index)+18;
     left=Math.min(left,n.x);
-    right=Math.max(right,n.x+WIDTH);
+    right=Math.max(right,n.x+widthOf(n));
     intervals.push([top,bottom]);
     // Monotonic curves stay between their endpoints. Avoid detouring
     // distant wires with no overlap in either dimension.
@@ -205,6 +237,19 @@ export function wireRoute(a,b,nodes,index) {
     ' H'+q+' C'+v+','+y+' '+v+','+b.y+' '+b.x+','+b.y;
   return {x,y,path};
 }
+export function conversionSpot(index,source,target,port) {
+  const a=socketPoint(source,'out',source.kind,index), b=socketPoint(target,'in',port,index);
+  const center={x:(a.x+b.x-COMPACT_WIDTH)/2,y:(a.y+b.y-COMPACT_HEIGHT)/2};
+  const obstacles=[...index.nodes.values()].map(n=>({
+    left:n.x-COMPACT_WIDTH-12,right:n.x+widthOf(n)+12,top:n.y-COMPACT_HEIGHT-8,bottom:n.y+heightOf(n,index)+8
+  }));
+  const options=[center,{x:a.x+24,y:a.y-COMPACT_HEIGHT/2},{x:b.x-COMPACT_WIDTH-24,y:b.y-COMPACT_HEIGHT/2}];
+  for(const r of obstacles) if(r.left<center.x && center.x<r.right) {
+    options.push({x:center.x,y:r.top},{x:center.x,y:r.bottom});
+  }
+  options.sort((p,q)=>Math.hypot(p.x-center.x,p.y-center.y)-Math.hypot(q.x-center.x,q.y-center.y));
+  return options.find(({x,y})=>!obstacles.some(r=>x>r.left && x<r.right && y>r.top && y<r.bottom)) || center;
+}
 export function freeSpot(nodes, point) {
   let { x, y } = point;
   for (let i = 0; i < 24 && nodes.some(n => Math.abs(n.x - x) < 84 && Math.abs(n.y - y) < 84); i++) {
@@ -213,5 +258,5 @@ export function freeSpot(nodes, point) {
   return { x: Math.round(x), y: Math.round(y) };
 }
 export function intersect(node, box, index) {
-  return node.x <= box.x + box.width && node.x + WIDTH >= box.x && node.y <= box.y + box.height && node.y + heightOf(node,index) >= box.y;
+  return node.x <= box.x + box.width && node.x + widthOf(node) >= box.x && node.y <= box.y + box.height && node.y + heightOf(node,index) >= box.y;
 }
