@@ -2,6 +2,7 @@ import { build } from 'esbuild';
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { messages } from '../src/locale.js';
+import { checkTerms } from './agreement-doc.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = new URL('../lib/client.js', import.meta.url);
@@ -15,6 +16,7 @@ const module = { exports: {} };` },
   footer: { js: 'return module.exports;\n}});' }
 });
 const code = result.outputFiles[0].text;
+await checkTerms(process.argv.includes('--check'));
 if (process.argv.includes('--check')) {
   if ((await readFile(output, 'utf8')).replaceAll('\r\n', '\n') !== code) throw new Error('Rebuild lib/client.js');
 } else await writeFile(output, code);

@@ -1,5 +1,6 @@
 import React from 'react';
-import { generating, inputFor, uid } from '../lib/graph.js';
+import { specFor } from '../lib/tools.js';
+import { inputFor } from '../lib/graph.js';
 import { combining, partKey, wireAt } from '../lib/fields.js';
 import { pinData } from './cards.jsx';
 import { center, intersect, socketPoint, stepZoom, WIDTH, world, zoom } from './layout.js';
@@ -80,10 +81,7 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
     const mod = e.ctrlKey || e.metaKey;
     const key = e.key.toLowerCase();
     const { selected, wire, progress } = editor.state;
-    const run = () => {
-      const targets = selected.filter(id => generating(editor.getNode(id)));
-      ui.run(targets.length ? targets : ui.generators);
-    };
+    const run = () => ui.run(ui.generators,!!editor.state.frame);
     let fn;
     if (key === 'escape') fn = () => {
       if (menu) ui.closeMenu();
@@ -105,15 +103,18 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
       // Paste is handled by the paste event, so images copied outside DSH work too.
     } else if (key === ' ' && !e.target.closest('button')) fn = () => { space.current = true; setPanning(true); };
     else if (key === 'delete' || key === 'backspace') fn = () => editor.remove(selected, wire);
+    else if (key === 'c' && !e.repeat && !e.altKey && !editor.locked) fn = () => ui.comment();
+    else if (key === 'f2' && editor.state.frame && !editor.locked) fn = () => ui.dialog('editFrame',editor.state.frame);
     else if (key === 'f2' && selected.length === 1 && !editor.locked) fn = () => ui.dialog('rename', selected[0]);
     else if (key === 'home' || key === 'f') fn = () => ui.fit(key === 'f');
     else if (key === 'h' || key === 'v') fn = () => setTool(key === 'h' ? 'pan' : 'select');
     else if (key === 'g' && !e.repeat && !e.altKey) fn = ui.toggleGrid;
     else if (key === '?') fn = () => ui.dialog('shortcuts');
     else if (key === 'a' && e.shiftKey && !editor.locked) fn = () => ui.addAt(last.current || center(stage.current.getBoundingClientRect()));
-    else if (key.startsWith('arrow') && selected.length) fn = () => {
+    else if (key.startsWith('arrow') && (selected.length || editor.state.frame)) fn = () => {
       const step = e.shiftKey ? 16 : 1;
-      editor.move(selected, (Number(key === 'arrowright') - Number(key === 'arrowleft')) * step,
+      const move=editor.state.frame?editor.dragFrame.bind(editor,editor.state.frame):editor.move.bind(editor,selected);
+      move((Number(key === 'arrowright') - Number(key === 'arrowleft')) * step,
         (Number(key === 'arrowdown') - Number(key === 'arrowup')) * step, 'nudge');
     };
     if (typeof fn === 'function') { e.preventDefault(); e.stopPropagation(); fn(); }
@@ -124,6 +125,7 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
     const pin = pinData(e.target);
     const node = e.target.closest('.mi-node');
     const wire = e.target.closest('[data-wire]');
+    const frame=e.target.closest('[data-frame]');
     const id = node?.dataset.id;
     const pan = e.button === 1 || e.button === 2 || space.current || tool === 'pan';
     const additive = e.shiftKey || e.ctrlKey || e.metaKey;
@@ -150,18 +152,26 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
       if (e.altKey) editor.remove([], wire.dataset.wire);
       else editor.select([], wire.dataset.wire);
       return;
+    } else if (frame) {
+      editor.selectFrame(frame.dataset.frame);
+      if(editor.locked) return;
+      g.type='frame';g.id=frame.dataset.frame;g.group=Symbol();
+      g.resize=!!e.target.closest('.mi-resize-frame');
+      g.contents=e.altKey || g.resize ? {nodes:[],frames:[]} : editor.contents(g.id);
     } else if (node) {
       const ids = additive ? selected.includes(id) ? selected.filter(i => i !== id) : [...selected,id]
         : selected.includes(id) ? selected : [id];
       editor.select(ids);
       if (editor.locked || !ids.includes(id)) return;
-      g.type = 'move'; g.ids = ids; g.group = uid();
+      g.type = 'move'; g.ids = ids; g.group = Symbol();
     } else {
       g.type = 'box'; g.additive = additive;
       if (!additive) editor.select([]);
     }
     gesture.current = g;
-    stage.current.setPointerCapture(e.pointerId);
+    const capture=g.type==='frame' ? e.target.closest('header,.mi-resize-frame') || frame :
+      g.type==='move' ? e.target.closest('.mi-head') || node : stage.current;
+    capture.setPointerCapture(e.pointerId);
   }
   function move(e) {
     const now = last.current = stagePoint(e);
@@ -176,6 +186,10 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
       setMoving(g.ids);
       editor.move(g.ids, (now.x - g.previous.x) / g.view.z, (now.y - g.previous.y) / g.view.z, g.group);
       g.previous = now;
+    }
+    if(g.type==='frame') {
+      editor.dragFrame(g.id,(now.x-g.previous.x)/g.view.z,(now.y-g.previous.y)/g.view.z,g.group,g.contents,g.resize);
+      g.previous=now;
     }
     if (g.type === 'box') {
       setBox(rectOf(g.start, now));
@@ -198,8 +212,11 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
     if (end?.closest('.mi-node')) {
       const id = end.closest('.mi-node').dataset.id;
       const node = editor.getNode(id);
+      const tool=specFor(node)?.inputs.filter(f=>!f.choices);
+      const direct=end.closest('[data-param]')?.dataset.param;
+      const field=tool?.find(f=>f.key===direct) || tool?.find(f=>!wireAt(editor.graph,id,f.key)) || tool?.[0];
       const port = g.pin.kind === 'text' && g.pin.side === 'out'
-        ? end.closest('[data-input]')?.dataset.input || (combining(node)
+        ? field?.key || end.closest('[data-input]')?.dataset.input || (combining(node)
           ? node.parts.map((_,i) => partKey(i)).find(p => !wireAt(editor.graph,id,p)) || partKey(0) : 'text')
         : g.pin.kind;
       editor.link(g.pin, { id, side: g.pin.side === 'in' ? 'out' : 'in', kind: g.pin.kind, port });
@@ -211,6 +228,8 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
     if (Date.now() < noMenu.current || gesture.current?.moved) return;
     cancel();
     const id = e.target.closest('.mi-node')?.dataset.id;
+    const frame=e.target.closest('[data-frame]')?.dataset.frame;
+    if(frame) return ui.openMenu('frame',e,frame);
     const edge = e.target.closest('[data-wire]')?.dataset.wire;
     const pin = pinData(e.target);
     if (pin && editor.edgesFor(pin).length) return ui.openMenu('pin', e, id, pin);
@@ -238,7 +257,7 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
     if (e.clipboardData.files.length) {
       e.preventDefault();
       importFiles(e.clipboardData.files, world(last.current || center(stage.current.getBoundingClientRect()), editor.board.view));
-    } else if (editor.clipboard) { e.preventDefault(); editor.paste(); }
+    } else if (editor.clipboard) { e.preventDefault(); if(editor.paste() && editor.state.frame) ui.fit(true); }
     else if (e.clipboardData.getData('text/plain')) {
       e.preventDefault();
       const at = world(last.current || center(stage.current.getBoundingClientRect()), editor.board.view);
@@ -251,7 +270,7 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
     stageEvents: {
       onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerCancel: cancel, onContextMenu: context,
       onDoubleClick: e => {
-        if (!e.target.closest('.mi-node,[data-wire],button') && !editor.locked) ui.addAt(stagePoint(e));
+        if (!e.target.closest('.mi-node,[data-wire],[data-frame],button') && !editor.locked) ui.addAt(stagePoint(e));
       },
       onDragOver: e => { if (!editor.locked && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setDrop(true); } },
       onDragLeave: e => { if (!stage.current.contains(e.relatedTarget)) setDrop(false); },

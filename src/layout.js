@@ -1,4 +1,5 @@
 import { clamp, generating, MAX_ZOOM, MIN_ZOOM, output, sockets } from '../lib/graph.js';
+import { specFor } from '../lib/tools.js';
 import { combining, parameter, partKey, portOf } from '../lib/fields.js';
 
 export const WIDTH = 298;
@@ -13,13 +14,33 @@ export function layoutOf(node,index) {
   if (!cache.has(node)) cache.set(node,measure(node,index));
   return cache.get(node);
 }
+function toolLayout(node,spec,index) {
+  const pins=new Map();
+  const top=81;
+  if(spec.media) pins.set(spec.media,PIN_Y);
+  let y=top;
+  const fields=spec.inputs.map(field=>{
+    const height=field.multiline==='long'?210:field.multiline?104:31;
+    if(!field.choices) pins.set(field.key,y+height/2+(field.multiline?11:0));
+    y+=height+9;
+    return {...field,height};
+  });
+  if(node.role==='compare') y+=189;
+  else if(node.kind==='text' && node.role!=='document') y+=85;
+  else if(output(node) && spec.media) y+=node.kind==='audio'?61:169;
+  if(index?.issues.has(node.id)) y+=37;
+  return {pins,top,fields,height:y+44};
+}
+
 function measure(node, index) {
+  const spec=specFor(node);
+  if(spec) return toolLayout(node,spec,index);
   if (combining(node)) {
     return { pins: new Map(node.parts.map((_,i) => [partKey(i), 96 + i * 40])),
       height: 181 + node.parts.length * 40 + (node.role === 'format' ? 24 : 0) };
   }
   if (!generating(node)) return { pins: new Map(), height: node.kind === 'text' ? 206 :
-    node.kind === 'audio' ? 127 : node.asset ? 290 : 258 };
+    node.asset ? node.kind==='audio'?182:290 : 258 };
   const refs = sockets(node).filter(k => k !== 'text');
   const pins = new Map(refs.map((k,i) => [k,PIN_Y + ROW * i]));
   const top = PIN_Y + (refs.length - 1) * ROW + 15;
@@ -75,8 +96,8 @@ export function gridStyle(view, enabled = true) {
 }
 export function bounds(nodes,index) {
   const x = Math.min(...nodes.map(n => n.x)), y = Math.min(...nodes.map(n => n.y));
-  const right = Math.max(...nodes.map(n => n.x + WIDTH));
-  const bottom = Math.max(...nodes.map(n => n.y + heightOf(n,index)));
+  const right = Math.max(...nodes.map(n => n.x + (n.width??WIDTH)));
+  const bottom = Math.max(...nodes.map(n => n.y + (n.height??heightOf(n,index))));
   return { x, y, width: right - x, height: bottom - y };
 }
 export function fit(nodes, rect, index) {
@@ -97,6 +118,10 @@ export function arrange(board, index) {
   }
   // Give each connected component its own rows. Independent workflows
   // cannot cross even if the source cards were dragged into reverse order.
+  // Leave room between vertically stacked tasks for a result to arrive
+  // without covering the next task's header.
+  const space=n=>heightOf(n,index)+(!output(n) && (generating(n) || specFor(n)?.media && n.role!=='compare')
+    && n.kind!=='text' ? n.kind==='audio'?61:169 : 0);
   let top = 0;
   for (const root of [...board.nodes].sort((a,b) => a.y - b.y)) {
     if (placed.has(root.id)) continue;
@@ -107,7 +132,7 @@ export function arrange(board, index) {
       (columns[level(id)] ??= []).push(nodes.get(id));
     }
     const gap = 56;
-    const heights = columns.map(col => col.reduce((h,n) => h + gap + heightOf(n,index), -gap));
+    const heights = columns.map(col => col.reduce((h,n) => h + gap + space(n), -gap));
     const height = Math.max(...heights);
     const chain = columns.every(col => col.length === 1);
     // Place downstream cards first. Sort their sources by the actual target
@@ -129,7 +154,7 @@ export function arrange(board, index) {
       let y = chain ? top : top + (height - heights[x]) / 2;
       for (const node of col) {
         placed.set(node.id, { ...node, x:x * (WIDTH + 108), y:Math.round(y) });
-        y += heightOf(node,index) + gap;
+        y += space(node) + gap;
       }
     }
     top += height + gap;
@@ -143,6 +168,42 @@ export function socketPoint(node, side, port, index) {
 export function curve(a, b) {
   const dx = clamp(Math.abs(a.x - b.x) * .46 + Math.abs(a.y - b.y) * .14, 52, 320);
   return 'M' + a.x + ',' + a.y + ' C' + (a.x + dx) + ',' + a.y + ' ' + (b.x - dx) + ',' + b.y + ' ' + b.x + ',' + b.y;
+}
+// A wire skipping a column should still be visible and selectable. For
+// forward runs, look for the nearest clear horizontal lane between cards.
+// Keep normal short links and freehand drags as the original cubic curve.
+export function wireRoute(a,b,nodes,index) {
+  let x=(a.x+b.x)/2,y=(a.y+b.y)/2;
+  const direct=()=>({x,y,path:curve(a,b)});
+  const width=b.x-a.x;
+  if(width<WIDTH+88) return direct();
+  let left=b.x,right=a.x,blocked=false;
+  const intervals=[];
+  for(const n of nodes) {
+    if(n.x<a.x+44 || n.x+WIDTH>b.x-44) continue;
+    const top=n.y-18,bottom=n.y+heightOf(n,index)+18;
+    left=Math.min(left,n.x);
+    right=Math.max(right,n.x+WIDTH);
+    intervals.push([top,bottom]);
+    // Monotonic curves stay between their endpoints. Avoid detouring
+    // distant wires with no overlap in either dimension.
+    if(Math.max(a.y,b.y)>top && Math.min(a.y,b.y)<bottom) blocked=true;
+  }
+  if(!blocked) return direct();
+  intervals.sort((a,b)=>a[0]-b[0]);
+  let lo=y,hi=y;
+  for(const [min,max] of intervals) if(min<hi && max>hi) hi=max;
+  for(let i=intervals.length-1;i>=0;i--) {
+    const [min,max]=intervals[i];
+    if(max>lo && min<lo) lo=min;
+  }
+  y=y-lo<=hi-y ? lo : hi;
+  const p=Math.min(a.x+60,left-12),q=Math.max(b.x-60,right+12);
+  x=(p+q)/2;
+  const u=(a.x+p)/2,v=(b.x+q)/2;
+  const path='M'+a.x+','+a.y+' C'+u+','+a.y+' '+u+','+y+' '+p+','+y+
+    ' H'+q+' C'+v+','+y+' '+v+','+b.y+' '+b.x+','+b.y;
+  return {x,y,path};
 }
 export function freeSpot(nodes, point) {
   let { x, y } = point;

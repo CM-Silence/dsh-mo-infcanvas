@@ -1,10 +1,12 @@
 import React from 'react';
+import { specFor } from '../lib/tools.js';
+import { ToolCard } from './tool-card.jsx';
 import { findModel, fixed, generating, inputFor, MAX_PROMPT, output, presetOf, sockets } from '../lib/graph.js';
 import { combining, fieldPatch, fieldValue, MAX_PARTS, parseField, partKey, textAt, textOutput, wireAt } from '../lib/fields.js';
 import { Icon, Button } from './icons.jsx';
 import { layoutOf, PIN_Y, WIDTH } from './layout.js';
 
-export const labelOf = (node, t) => node.title || t(combining(node) ? node.role : node.kind + (generating(node) ? 'Node' : 'Source'));
+export const labelOf = (node, t) => node.title || t(combining(node) || specFor(node) ? node.role : node.kind + (generating(node) ? 'Node' : 'Source'));
 export function pinData(element) {
   const port = element?.closest?.('[data-port]');
   if (port) return { id: port.dataset.node, side: port.dataset.port, kind: port.dataset.kind, port: port.dataset.field };
@@ -20,7 +22,8 @@ function Pin({ ui, node, kind, side, port = kind, y = PIN_Y }) {
   const broken = edges.some(e => editor.graph.invalid.has(e.id));
   const connected = edges.some(e => !editor.graph.invalid.has(e.id));
   const compact = side === 'in' && kind === 'text';
-  const type = compact ? port === 'text' ? t('prompt') : port.replace(/^(part|option):/,'') : t(kind);
+  const field = specFor(node)?.inputs.find(f=>f.key===port);
+  const type = compact && field ? t(field.label) : compact ? port === 'text' ? t('prompt') : port.replace(/^(part|option):/,'') : t(kind);
   const hint = !enabled ? t(port === 'text' && fixed(presetOf(editor.catalog,node)) ? 'fixedPreset' : 'unsupported') : input
     ? [!input.local && kind !== 'text' && t('urlOnly'), kind !== 'text' && (input.exact ? t('required') : t('limit')) + ' ' + input.max].filter(Boolean).join(' · ')
     : t('linkHint');
@@ -35,7 +38,7 @@ function Pin({ ui, node, kind, side, port = kind, y = PIN_Y }) {
     {!compact && <span className="mi-pin-label">{type}</span>}
     {input && kind !== 'text' && <>
       {edges.length > 0 && <button type="button" className="mi-count" title={t('order')}
-        onClick={() => ui.dialog('settings', node.id)}>{edges.length}/{input.max}</button>}
+        onClick={() => ui.dialog(specFor(node)?'order':'settings', node.id)}>{edges.length}/{input.max}</button>}
       {edges.length < input.max && <button type="button" disabled={editor.locked} className="mi-plus" aria-label={t('add') + ' · ' + type}
         title={input.local ? t('upload') : t('urlOnly')} onClick={e => ui.addInput(e.currentTarget, node, kind, input)}>
         <Icon name="add" size={12}/>
@@ -84,9 +87,9 @@ function Source({ ui, node }) {
       <Preview ui={ui} node={node} asset={node.asset}/>
       <Button icon="refresh" label={t('replace')} size={13} disabled={busy} onClick={() => ui.pickFile({ replace: node })}>{t('replace')}</Button>
     </> : <>
-      {node.kind !== 'audio' && <button className="mi-upload" type="button" disabled={busy} onClick={() => ui.pickFile({ replace: node })}>
+      <button className="mi-upload" type="button" disabled={busy} onClick={() => ui.pickFile({ replace: node })}>
         <Icon name="upload" size={22}/>{t('choose')}
-      </button>}
+      </button>
       <label className="mi-url"><Icon name="link" size={15}/>
         <input type="url" readOnly={busy} aria-label={t('url')} value={node.url} placeholder={t('url')} maxLength={8192}
           onChange={e => editor.patch(node.id, { url: e.target.value }, node.id + 'url')}/>
@@ -301,17 +304,17 @@ export function Card({ ui, node, selected, moving, number }) {
     data-id={node.id} data-kind={node.kind} data-role={node.role} aria-label={title} aria-selected={selected}
     style={{ width: WIDTH, transform: 'translate(' + node.x + 'px,' + node.y + 'px)' }}>
     <header className="mi-head" onDoubleClick={e => { e.stopPropagation(); if (!editor.locked) ui.dialog('rename', node.id); }}>
-      <i className="mi-chip"><Icon name={combining(node) ? node.role : node.kind}/></i>
+      <i className="mi-chip"><Icon name={combining(node) || specFor(node) ? node.role : node.kind}/></i>
       <strong title={title}>{title}</strong>
       <small>{String(number).padStart(2, '0')}</small>
       <Button className="mi-more" icon="more" label={t('more')} onClick={e => ui.openMenu('node', e.currentTarget, node.id)}/>
     </header>
     <div className="mi-content" style={{ paddingTop: layout.top ?? PIN_Y + 16 }}>
-      {generating(node) ? <Generator ui={ui} node={node} layout={layout}/> :
+      {specFor(node) ? <ToolCard ui={ui} node={node} layout={layout} Preview={Preview}/> : generating(node) ? <Generator ui={ui} node={node} layout={layout}/> :
         combining(node) ? <Combine ui={ui} node={node}/> : <Source ui={ui} node={node}/>}
     </div>
     {[...layout.pins].map(([port,y]) => <Pin key={port} ui={ui} node={node} port={port} y={y}
-      side="in" kind={sockets(node).includes(port) ? port : 'text'}/> )}
+      side="in" kind={sockets(node).includes(port) || specFor(node)?.media===port ? port : 'text'}/> )}
     <Pin ui={ui} node={node} side="out" kind={node.kind}/>
   </article>;
 }

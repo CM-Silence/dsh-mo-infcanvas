@@ -5,6 +5,7 @@ import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { apply } from '../lib/index.js';
+import { TERMS_VERSION } from '../lib/terms.js';
 
 export const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=', 'base64');
 export const video = Buffer.from([0,0,0,12,102,116,121,112,109,112,52,50]);
@@ -12,7 +13,7 @@ export const imageModel = 'gpt-image-1';
 export const blockedModel = 'gpt-image-2';
 export const assetModel = 'clip-image';
 
-export async function fixture({ serve, image = png, media = video, samples = {} } = {}) {
+export async function fixture({ serve, image = png, media = video, samples = {}, acknowledged = false } = {}) {
   const previous = process.env.DSH_HOME;
   const home = await mkdtemp(path.join(os.tmpdir(), 'infcanvas-'));
   process.env.DSH_HOME = home;
@@ -125,6 +126,13 @@ export async function fixture({ serve, image = png, media = video, samples = {} 
     await write('mo-anything', av);
     const anything = await import('../../dsh-mo-anything/lib/index.js');
     anything.apply(ctx, { update: { skipCheck: true } });
+    if (acknowledged) {
+      const dir=path.join(home,'mo-infcanvas');
+      await mkdir(dir,{recursive:true});
+      await writeFile(path.join(dir,'agreement.json'),JSON.stringify({
+        version:TERMS_VERSION,language:'zh',acceptedAt:new Date().toISOString()
+      }));
+    }
     apply(ctx);
   } catch (error) { await close(); throw error; }
   const config = async () => Promise.all(['mo-image', 'mo-anything'].map(folder => readFile(path.join(home, folder, 'config.json'), 'utf8')));

@@ -6,7 +6,7 @@ import { fixture, imageModel, blockedModel, assetModel, png, video } from '../sc
 import { emptyBoard } from '../lib/graph.js';
 
 test('installed Anything and InfCanvas share credentials, capabilities, generation, private files and DSH AI', async t => {
-  const f = await fixture();
+  const f = await fixture({acknowledged:true});
   t.after(f.close);
   const api = (endpoint, method = 'GET', value, headers = {}, session = 'example') =>
     fetch(f.origin + '/api/mo-infcanvas/' + endpoint + (endpoint.includes('?') ? '&' : '?') + 'session=' + session, {
@@ -81,6 +81,36 @@ test('installed Anything and InfCanvas share credentials, capabilities, generati
     assert.equal((await api('optimize', 'POST', { ...base, presetId: 'fixed' })).status, 400);
     assert.equal(f.messages.length, 1);
   });
+  await t.test('text jobs use only the DSH model, share recovery semantics and enforce bounded input',async()=>{
+    const id=randomUUID(), input={kind:'text',prompt:'a paragraph',instruction:'rewrite'};
+    const n=f.messages.length, m=f.calls.length;
+    const first=await job(input,id);
+    assert.equal(first.state,'done');
+    assert.equal(first.result.text,'Edited prompt');
+    assert.equal(first.result.model,'rewrite');
+    assert.deepEqual((await job(input,id)).result,first.result);
+    assert.equal(f.messages.length,n+1);
+    assert.equal(f.calls.length,m);
+    const last=f.messages.at(-1);
+    assert.equal(last.messages.length,1);
+    assert.equal(last.tools,undefined);
+    assert.deepEqual(JSON.parse(last.messages[0].content[0].text),{text:input.prompt,instruction:input.instruction});
+    assert.equal((await job({...input,prompt:'',instruction:''})).code,'emptyPrompt');
+    assert.equal((await job({...input,instruction:'a'.repeat(16001)})).code,'badGraph');
+    assert.equal(f.messages.length,n+1);
+  });
+
+  await t.test('audio uploads stay within their own session and reject unrecognized content',async()=>{
+    const blob=Buffer.from('RIFF0000WAVEfmt test');
+    const wav=await json('upload?kind=audio','POST',blob);
+    assert.match(wav.asset,/^ref-.*\.wav$/);
+    const url='file?kind=audio&id='+wav.asset;
+    assert.equal((await api(url,'HEAD')).headers.get('content-type'),'audio/wav');
+    assert.equal((await api(url,'GET',undefined,{},'other')).status,404);
+    assert.equal((await api('upload?kind=audio','POST',png)).status,400);
+    assert.equal((await api('upload?kind=video','POST',blob)).status,400);
+  });
+
   await t.test('upload, image generation and edit, video from output, speech, range playback', async () => {
     const uploaded = await json('upload?kind=image', 'POST', png);
     assert.equal((await api('upload?kind=image', 'POST', Buffer.from('bad'))).status, 400);

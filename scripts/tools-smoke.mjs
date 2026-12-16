@@ -1,0 +1,328 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createNode, emptyBoard, inspect, uid } from '../lib/graph.js';
+import { fit } from '../src/layout.js';
+import { framed } from '../src/sections.js';
+import { messages } from '../src/locale.js';
+
+export async function checkTools({page,f,samples,css,btn,shot,drag,point,waitSave}) {
+  const role=name=>css('.mi-node[data-role="'+name+'"]');
+  const stage=css('.mi-stage');
+  const frame=css('.mi-frame');
+  const keys=async key=>{await stage.focus();await page.keyboard.press(key);};
+  const load=async id=>{
+    await page.evaluate(id=>window.renderView('zh',id),id);
+    await css('.mi-stage').waitFor();
+  };
+  const session='tool-batch';
+  const counts=[f.calls.length,f.messages.length];
+  const menu=async label=>{
+    await css('.mi-palette .mi-add').click();
+    const search=css('.mi-menu-add input');
+    await search.fill(label);
+    const item=css('.mi-menu-add .mi-menu-row').filter({hasText:label}).first();
+    await item.click();
+  };
+  const param=(n,key)=>role(n).locator('[data-param="'+key+'"]');
+  const nodeOut=name=>role(name).locator('[data-port=out]');
+  const nodeIn=(name,field)=>role(name).locator('[data-port=in][data-field="'+field+'"]');
+  const importFile=async(label,file)=>{
+    const pick=page.waitForEvent('filechooser');
+    await label.click();
+    await (await pick).setFiles(file);
+  };
+  const run=async name=>{
+    await role(name).locator('.mi-generate').click();
+    await css('.mi-toolbar .mi-stop').waitFor({state:'detached'});
+    await role(name).locator('.mi-tool-footer [aria-label="历史结果"]').waitFor();
+    await waitSave();
+  };
+  const endpoint=(id,route)=>f.origin+'/api/mo-infcanvas/'+route+(route.includes('?')?'&':'?')+'session='+id;
+  const get=async id=>(await (await page.request.get(endpoint(id,'board'))).json()).board;
+  const send=async(id,route,data,method='POST')=>{
+    const resp=await page.request.fetch(endpoint(id,route),{method,data,headers:{'x-mo-infcanvas':'1'}});
+    assert.ok(resp.ok(),await resp.text());
+    return resp.json();
+  };
+  const scene=async(id,nodes,links,title)=>{
+    const board={...emptyBoard(),nodes,edges:links.map(([a,b,port])=>({id:uid(),kind:nodes[a].kind,
+      from:nodes[a].id,to:nodes[b].id,port:port||nodes[a].kind}))};
+    const index=inspect(board,{models:[],presets:{}});
+    if(title) board.frames=[framed(board,nodes.map(n=>n.id),index,null,title)];
+    board.view=fit([...nodes,...board.frames],{width:1360,height:700},index);
+    await send(id,'board',{revision:0,board},'PUT');
+    await load(id);
+    await css('[data-id="'+nodes[0].id+'"]').waitFor();
+  };
+  const newNode=(kind,role,x,y,params={},title='')=>{
+    const n=createNode(kind,role,{x,y},{});
+    if(n.params) Object.assign(n.params,params);
+    else Object.assign(n,params);
+    n.title=title;
+    return n;
+  };
+  await load(session);
+  await css('.mi-welcome').waitFor();
+  await importFile(btn('导入素材'),{name:'分镜表.csv',mimeType:'text/csv',buffer:Buffer.from(
+    '镜号,画面,景别\n01,日出时渔船穿过清江薄雾,全景\n02,一只白鹭掠过平静的江面,中景\n03,竹篙在水中推开层层涟漪,特写')});
+  await param('table','column').selectOption('2');
+  assert.equal(await role('table').locator('.mi-text-result textarea').inputValue(),'日出时渔船穿过清江薄雾');
+  await role('table').locator('.mi-tool-line:has(small) button').last().click();
+  assert.equal(await param('table','row').inputValue(),'2');
+  await role('table').locator('.mi-tool-line:has(small) button').first().click();
+  await drag(await point(nodeOut('table')),[1080,316]);
+  await css('.mi-menu-add').waitFor();
+  assert.equal(await css('.mi-menu-add [data-category=sources]').count(),0);
+  await css('.mi-menu-add [data-category=localMedia]').click();
+  assert.equal(await css('.mi-menu-add').getByText('图片对比 A/B',{exact:true}).count(),0);
+  assert.ok(await css('.mi-add-sub [data-node-role=resize]').isVisible());
+  await css('.mi-menu-add input').fill('查找替换');
+  await css('.mi-menu-add .mi-menu-row').first().click();
+  await btn('自动排列').click();
+  await param('replaceText','find').fill('清江');
+  await param('replaceText','sub').fill('漓江');
+  assert.ok(await param('replaceText','text').isDisabled());
+  assert.equal(await role('replaceText').locator('.mi-text-result textarea').inputValue(),'日出时渔船穿过漓江薄雾');
+  await drag(await point(nodeOut('replaceText')),[1235,342]);
+  await css('.mi-menu-add input').fill('文稿');
+  await css('.mi-menu-add .mi-menu-row').first().click();
+  await btn('自动排列').click();
+  assert.equal(await param('document','text').inputValue(),'日出时渔船穿过漓江薄雾');
+  assert.equal(await css('.mi-pin.is-connected').count(),4);
+  await keys('Control+a');
+  await keys('c');
+  const dialog=css('.mi-dialog-editFrame');
+  await dialog.locator('input').fill('01  ·  清晨的江面');
+  await dialog.locator('textarea').fill('从分镜表取出画面描述，统一地名后交给文稿');
+  await dialog.locator('.mi-swatch').nth(1).click();
+  await btn('采用',dialog).click();
+  await keys('Home');
+  await waitSave();
+  assert.equal(await frame.locator('header>span').textContent(),'3');
+  await shot('tools-table');
+  const start=await frame.locator('header strong').boundingBox();
+  const old=(await get(session)).nodes;
+  await drag([start.x+42,start.y+8],[start.x+102,start.y+55]);
+  await waitSave();
+  const moved=await get(session);
+  for(const [i,n] of moved.nodes.entries()) {
+    assert.ok(n.x-old[i].x>50);
+    assert.ok(n.y-old[i].y>40);
+  }
+  await keys('Control+z');
+  await waitSave();
+  assert.deepEqual((await get(session)).nodes,old);
+  await frame.locator('header strong').dblclick();
+  await dialog.waitFor();
+  await page.keyboard.press('Escape');
+  const before=await frame.boundingBox();
+  const corner=await point(frame.locator('.mi-resize-frame'));
+  await drag(corner,[corner[0]-210,corner[1]-70]);
+  assert.ok((await frame.boundingBox()).width<before.width-180);
+  assert.notEqual(await frame.locator('header>span').textContent(),'3');
+  await keys('Control+z');
+  await frame.locator('header strong').click();
+  await keys('Control+d');
+  assert.equal(await frame.count(),2);
+  assert.equal(await css('.mi-node').count(),6);
+  assert.equal(await css('.mi-wire').count(),4);
+  await keys('Delete');
+  assert.equal(await frame.count(),1);
+  assert.equal(await css('.mi-node').count(),6);
+  await keys('Control+z');await keys('Control+z');await keys('Home');
+  assert.equal(await frame.count(),1);
+  assert.equal(await css('.mi-node').count(),3);
+  await role('table').locator('.mi-expand-batch').click();
+  assert.equal(await css('.mi-dialog-expandRows li').count(),3);
+  await css('.mi-dialog-expandRows .mi-primary').click();
+  assert.equal(await frame.count(),4);
+  assert.equal(await css('.mi-node').count(),12);
+  assert.equal(await css('.mi-wire').count(),8);
+  await waitSave();
+  await shot('tools-batch');
+  assert.deepEqual([f.calls.length,f.messages.length],counts);
+  await keys('Control+z');await keys('Home');
+  await frame.locator('header strong').click({button:'right'});
+  const download=page.waitForEvent('download');
+  await css('.mi-menu-frame .mi-menu-row').filter({hasText:'导出选中部分'}).click();
+  const file=await readFile(await (await download).path());
+  const fragment=JSON.parse(file.toString());
+  assert.equal(fragment.frames.length,1);
+  assert.equal(fragment.edges.length,2);
+  await css('.mi-toolbar [aria-label="更多操作"]').click();
+  await importFile(css('.mi-menu-more .mi-menu-row').filter({hasText:'追加工作流'}),{name:'flow.json',mimeType:'application/json',buffer:file});
+  await frame.nth(1).waitFor();
+  assert.equal(await css('.mi-node').count(),6);
+  await waitSave();
+  await load('tool-write');
+  await css('.mi-welcome').waitFor();
+  await menu('AI 写作');
+  await param('writeText','text').fill('Notes');
+  await param('writeText','instruction').fill('Translate');
+  await role('writeText').locator('.mi-generate').click();
+  await css('.mi-dialog-run .mi-primary').click();
+  await role('writeText').locator('.mi-tool-footer [aria-label="历史结果"]').waitFor();
+  assert.equal(await role('writeText').locator('.mi-text-result textarea').inputValue(),'Edited prompt');
+  assert.deepEqual(JSON.parse(f.messages.at(-1).messages[0].content[0].text),{instruction:'Translate',text:'Notes'});
+  assert.equal(f.messages.length,counts[1]+1);
+  assert.equal(f.calls.length,counts[0]);
+  await role('writeText').locator('[aria-label="历史结果"]').click();
+  assert.equal(await css('.mi-dialog-history textarea').inputValue(),'Edited prompt');
+  await page.keyboard.press('Escape');
+  await waitSave();
+  const id='tool-media';
+  const image=(await send(id,'upload?kind=image',samples.image)).asset;
+  const src=(type,asset,x,y,title)=>newNode(type,'source',x,y,{asset},title);
+  await page.setViewportSize({width:1360,height:978});
+  await scene(id,[
+    src('image',image,0,30,'江面 · 原始画幅'),
+    newNode('image','resize',381,0,{width:'256',height:'256'},'方形封面'),
+    newNode('image','compare',762,40,{take:'b'},'封面裁切预览'),
+    newNode('text','palette',381,450,{colors:'5'},'取色 · 主题色')
+  ],[[0,1],[0,2],[1,2],[0,3]],'02  ·  封面与配色');
+  await run('resize');
+  const dimensions=async name=>{
+    const img=role(name).locator('.mi-thumb img');
+    await img.evaluate(el=>el.decode());
+    return img.evaluate(el=>[el.naturalWidth,el.naturalHeight]);
+  };
+  assert.deepEqual(await dimensions('resize'),[256,256]);
+  assert.equal(await role('compare').locator('.mi-wipe img').count(),2);
+  const wipe=role('compare').locator('input[type=range]');
+  const area=await wipe.boundingBox();
+  await page.mouse.click(area.x+area.width*.7,area.y+area.height*.5);
+  assert.ok(Number(await wipe.inputValue())>=65);
+  await role('compare').locator('.mi-wipe button').click();
+  await css('.mi-dialog-compare .mi-wipe img').first().waitFor();
+  await page.keyboard.press('Escape');
+  await run('compare');
+  const current=await get(id);
+  assert.equal(current.nodes[2].results[0].asset,current.nodes[1].results[0].asset);
+  await run('palette');
+  assert.ok(await role('palette').locator('.mi-text-result i').count()>=3);
+  await keys('Home');
+  await page.mouse.move(16,100);
+  await css('.mi-toast').waitFor({state:'hidden'});
+  await waitSave();
+  assert.ok(await css('.mi-wire-main').evaluateAll(wires=>wires.some(w=>w.getAttribute('d').includes(' H'))));
+  await shot('tools-images');
+  await page.setViewportSize({width:1360,height:814});
+  await keys('Home');
+  await role('compare').locator('.mi-count').click();
+  const order=css('.mi-dialog-order');
+  assert.equal(await order.locator('.mi-ref-row').count(),2);
+  await order.locator('.mi-ref-row').nth(1).locator('button').first().click();
+  assert.match(await order.locator('.mi-ref-row').nth(0).textContent(),/方形封面/);
+  await page.keyboard.press('Escape');
+  await run('compare');
+  assert.equal((await get(id)).nodes[2].results[0].asset,image);
+  await keys('Control+a');
+  await keys('c');
+  await btn('采用',dialog).click();
+  assert.equal(await frame.count(),2);
+  await keys('Control+z');
+  assert.equal(await frame.count(),1);
+  await waitSave();
+
+  const av='tool-clips';
+  const audio2=(await send(av,'upload?kind=audio',samples.audio)).asset;
+  const video2=(await send(av,'upload?kind=video',samples.video)).asset;
+  const image2=(await send(av,'upload?kind=image',samples.image)).asset;
+  await scene(av,[
+    src('video',video2,0,0,'上游视频'),
+    newNode('image','still',370,0,{second:'0.15'}),
+    src('image',image2,370,395,'原始图片'),
+    newNode('image','collage',740,30,{tile:'128',gap:'6'}),
+    src('audio',audio2,0,485,'参考音频'),
+    newNode('audio','trimAudio',740,530,{start:'0.1',end:'0.65',volume:'80',fade:'0.1'})
+  ],[[0,1],[1,3],[2,3],[4,5]],'03  ·  截帧、拼图与声音');
+  await run('collage');
+  assert.deepEqual(await dimensions('still'),[512,288]);
+  assert.deepEqual(await dimensions('collage'),[262,128]);
+  await run('trimAudio');
+  const rendered=await get(av);
+  const wav=rendered.nodes[5].results[0].asset;
+  const res=await page.request.get(endpoint(av,'file?kind=audio&id='+wav));
+  const bytes=await res.body();
+  assert.equal(bytes.toString('ascii',8,12),'WAVE');
+  assert.ok(Math.abs(bytes.readUInt32LE(40)/bytes.readUInt32LE(28)-.55)<.0001);
+  assert.equal(f.calls.length,counts[0]);
+  assert.equal(f.messages.length,counts[1]+1);
+  await keys('Home');
+  await css('.mi-toast').waitFor({state:'hidden'});
+  await waitSave();
+  await shot('tools-video');
+  for(const lang of ['en','ja','fr','de','ru','es','pt','zh']) {
+    await page.evaluate(lang=>window.renderView(lang),lang);
+    await css('.mi-palette .mi-add').click();
+    await css('.mi-menu-add [data-category=processors]').click();
+    await css('.mi-menu-add').getByText(messages[lang].document,{exact:true}).waitFor();
+    await css('.mi-menu-add [data-category=localMedia]').click();
+    assert.equal(await css('.mi-menu-add .mi-menu-row').filter({hasText:messages[lang].trimAudio}).count(),1);
+    await page.keyboard.press('Escape');
+    await page.keyboard.press('Escape');
+    await css('.mi-menu-add').waitFor({state:'detached'});
+  }
+  assert.deepEqual(await page.evaluate(()=>Array.from(document.querySelectorAll('.mi-node')).filter(
+    n=>n.scrollWidth>n.clientWidth+14).map(n=>n.dataset.role)),[]);
+  await load('tool-examples');
+  await css('.mi-welcome').waitFor();
+  await css('.mi-examples-open').click();
+  const examples=css('.mi-dialog-examples');
+  await examples.locator('button[data-recipe="recipeTable"]').waitFor();
+  assert.equal(await examples.locator('button[data-recipe]').count(),4);
+  await page.mouse.move(20,20);
+  await shot('tools-examples');
+  await examples.locator('button[data-recipe="recipeTable"]').click();
+  await role('table').waitFor();
+  assert.match(await param('document','text').inputValue(),/湖面/);
+  await keys('Control+z');
+  await css('.mi-welcome').waitFor();
+  await css('.mi-examples-open').click();
+  await examples.locator('button[data-recipe="recipeDraft"]').click();
+  await role('branch').waitFor();
+  assert.equal(await css('.mi-wire.is-inactive').count(),1);
+  assert.ok(await css('.mi-toolbar .mi-primary').isDisabled());
+  await keys('Control+a');
+  assert.ok(await css('.mi-toolbar .mi-primary').isDisabled());
+  await keys('Control+Enter');
+  assert.equal(await css('.mi-dialog-run').count(),0);
+  assert.equal(f.messages.length,counts[1]+1);
+  await param('branch','take').selectOption('b');
+  await role('branch').locator('.mi-generate').click();
+  await css('.mi-dialog-run .mi-primary').waitFor();
+  assert.equal(await css('.mi-dialog-run li').count(),1);
+  await page.keyboard.press('Escape');
+  assert.equal(f.messages.length,counts[1]+1);
+  await keys('Control+z');
+  await keys('Control+z');
+  await css('.mi-welcome').waitFor();
+  await css('.mi-examples-open').click();
+  await examples.locator('button[data-recipe="recipeCompare"]').click();
+  await role('palette').waitFor();
+  assert.equal(await css('.mi-node').count(),4);
+  await keys('Control+z');
+  await css('.mi-welcome').waitFor();
+  await css('.mi-examples-open').click();
+  await examples.locator('button[data-recipe="recipeVideo"]').click();
+  await role('collage').waitFor();
+  assert.equal(await role('still').count(),3);
+  await importFile(css('.mi-source .mi-upload'),{name:'sample.webm',mimeType:'video/webm',buffer:samples.video});
+  await css('.mi-source video').waitFor();
+  await param('collage','tile').fill('96');
+  await role('still').nth(1).locator('[data-param=second]').fill('0.1');
+  await role('still').nth(2).locator('[data-param=second]').fill('0.2');
+  await frame.locator('header').hover();
+  await frame.locator('[aria-label="运行框内节点"]').click();
+  await role('collage').locator('.mi-thumb img').waitFor();
+  assert.deepEqual(await dimensions('collage'),[304,96]);
+  await waitSave();
+  assert.equal(await frame.locator('header>span').textContent(),'5');
+  const boxes=await role('still').evaluateAll(items=>items.map(el=>el.getBoundingClientRect().toJSON()).sort((a,b)=>a.y-b.y));
+  assert.ok(boxes.every((b,i)=>!i || b.y>=boxes[i-1].bottom));
+  assert.equal(f.calls.length,counts[0]);
+  assert.equal(f.messages.length,counts[1]+1);
+  await load('test-1');
+  await css('.mi-welcome').waitFor();
+  console.log('Tool checks passed. Frame, CSV, local media and DSH text. No media provider calls.');
+}

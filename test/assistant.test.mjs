@@ -13,7 +13,7 @@ const recipe = { title:'山中', nodes:[intro, {id:'join',kind:'text',role:'join
   edges:[edge('intro','join','part:0'),edge('join','img'),edge('img','movie')] };
 
 test('assistant tools and skills are session-bound, return lossless JSON and never generate automatically',async t=>{
-  const f = await fixture();
+  const f = await fixture({acknowledged:true});
   t.after(f.close);
   const context = (id='only') => ({agent:{session:{id}},signal:new AbortController().signal});
   const call = (name,args={},id)=>f.tools.get('mo_canvas_'+name).execute(args,context(id));
@@ -43,6 +43,18 @@ test('assistant tools and skills are session-bound, return lossless JSON and nev
   assert.ok(catalog.models[0].inputs.image.local);
   assert.doesNotMatch(JSON.stringify(await call('models')),/127\.0\.0\.1|private-test-key|baseUrl|fake\/|credentials/);
   assert.equal((await call('inspect')).total,0);
+  const tools=await call('nodes',{});
+  assert.deepEqual(JSON.parse(JSON.stringify(tools)),tools);
+  assert.ok(tools.nodes.find(n=>n.role==='writeText' && n.run==='llm'));
+  assert.equal(tools.nodes.find(n=>n.role==='compare').localInput.max,2);
+  assert.ok(tools.nodes.find(n=>n.role==='branch').fields.find(f=>f.port==='take' && !f.wire));
+  const preview=await call('build',{title:'local table',frame:true,nodes:[
+    {id:'table',kind:'text',role:'table',fields:[{port:'text',value:'Heading\nRow'}]},
+    {id:'draft',kind:'text',role:'document'}],edges:[{from:'table',to:'draft'}]});
+  assert.ok(preview.ok);
+  assert.ok((await draft()).frame);
+  assert.equal((await call('inspect')).total,0);
+  assert.equal(f.messages.length,0);
   await assert.rejects(()=>f.tools.get('mo_canvas_inspect').execute({session:'only'},{}),{code:'noSession'});
   const initial = await board();
   assert.equal((await call('build',recipe)).ok,true);

@@ -3,6 +3,9 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
 import { fixture, imageModel, blockedModel, assetModel, png } from './fixture.mjs';
+import { checkAgreement } from './agreement-smoke.mjs';
+import { checkMenu } from './menu-smoke.mjs';
+import { checkTools } from './tools-smoke.mjs';
 import { drawSamples, makeSamples } from './samples.mjs';
 
 const out = '.tmp-checks';
@@ -118,8 +121,14 @@ try {
   const savedSettings = type => page.evaluate(name => window.dispatchEvent(new Event(name)),
     type === 'image' ? 'mo-image-config-saved' : 'mo-anything-media-saved');
   await page.goto(f.origin);
+  await checkAgreement({page,css,btn,shot});
   await css('.mi-welcome').waitFor();
   const frames = await drawSamples(page,samples);
+  await checkMenu({page,css,shot,waitSave});
+  if(!process.env.MI_MENU_ONLY) await checkTools({page,f,samples,css,btn,shot,drag,point,waitSave});
+  assert.deepEqual(errors,[]);
+  if(!process.env.MI_TOOLS_ONLY && !process.env.MI_MENU_ONLY) await regression();
+  async function regression() {
   const bridge = f.services.get('moAnythingMedia');
   const generate = bridge.generate.bind(bridge);
   bridge.generate = async (...args) => {
@@ -190,6 +199,7 @@ try {
   assert.match(await background(),/radial-gradient/);
   await page.keyboard.press('g');
   assert.equal(await background(),'none');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('dsh-mo-infcanvas.grid')),'off');
   await waitSave();
   await page.reload();
   await page.waitForFunction(() => document.querySelector('.mi-node video')?.videoWidth === 512);
@@ -379,6 +389,7 @@ try {
   await text.locator('textarea').fill('山谷清晨');
   const menuItem = name => css('.mi-menu-add .mi-menu-row').filter({hasText:name}).first();
   await drag(await point(textOut),[940,275]);
+  await css('.mi-menu-add [data-category=processors]').click();
   await menuItem('文字拼接').click();
   const joined = node('text','join'), formatted = node('text','format');
   assert.ok(await joined.locator('input').first().isDisabled());
@@ -390,6 +401,7 @@ try {
   assert.equal(await joined.locator('.mi-combined').innerText(),phrase);
   await btn('自动排列').click();
   await drag(await point(joined.locator('[data-port=out]')),[1120,220]);
+  await css('.mi-menu-add [data-category=processors]').click();
   await menuItem('文本模板').click();
   await btn('自动排列').click();
   await formatted.locator('[data-input="part:1"] input').fill('中景');
@@ -400,6 +412,7 @@ try {
   await css('.mi-stage').focus();
   await page.mouse.move(310,138);
   await page.keyboard.press('Shift+a');
+  await css('.mi-menu-add [data-category=nodes]').click();
   await menuItem('视频生成').click();
   await btn('自动排列').click();
   await choose(clip,assetModel);
@@ -606,6 +619,7 @@ try {
   assert.equal(await css('.mi-node').count(),0);
   await shot('missing');
   assert.deepEqual(errors,[]);
+  }
   console.log('Browser checks passed. Provider requests:',f.calls.length);
 } catch (error) {
   if (page) {

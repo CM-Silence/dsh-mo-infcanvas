@@ -9,6 +9,7 @@ import { chromium } from 'playwright-core';
 import { fixture, imageModel } from './fixture.mjs';
 import { drawSamples, makeSamples } from './samples.mjs';
 import assert from 'node:assert/strict';
+import { hostAgreement } from './agreement-smoke.mjs';
 
 const [cli, anything, canvas] = process.argv.slice(2,5).map(p => path.resolve(p));
 const mode = process.argv[5];
@@ -22,8 +23,8 @@ assert.ok(cli && anything && canvas, 'Pass dsh/lib/bin.js followed by both local
 await mkdir('.tmp-checks', { recursive: true });
 let textCalls = 0, toolRequests = 0;
 const toolResults = [];
-const buildRequest = '请帮我搭建从文本生图再到视频的工作流';
-const recipe = {title:'从山谷到短片',nodes:[
+const buildRequest = '请搭建从文本生图再到视频的工作流';
+const recipe = {title:'从山谷到短片',frame:true,nodes:[
   {id:'a',kind:'text',title:'场景',prompt:'清晨的山谷'},
   {id:'b',kind:'image',model:imageModel,providerId:'photo'},
   {id:'c',kind:'video',model:'clip-image',providerId:'clip',prompt:'缓慢推进'}
@@ -44,9 +45,9 @@ const f = await fixture({ samples, async serve(req,res) {
       created:Math.floor(Date.now()/1000), choices:[{ index:0,delta,finish_reason }] }) + '\n\n');
   }
   if (workflow && body.messages.at(-1)?.role === 'tool') toolResults.push(body.messages.at(-1).content);
-  if (workflow && names.length && toolRequests < 3) {
-    const [name,args] = [['mo_canvas_inspect',{}],['mo_canvas_models',{kind:'video', model:'clip-image'}],['mo_canvas_build',recipe]][toolRequests++];
-    console.log('Tool request',name,'available',names.join(','),'canvas hint',JSON.stringify(body.messages).includes('Infinite Canvas assistant'));
+  if (workflow && names.length && toolRequests < 4) {
+    const [name,args] = [['mo_canvas_inspect',{}],['mo_canvas_models',{kind:'video', model:'clip-image'}],['mo_canvas_nodes',{role:'table'}],['mo_canvas_build',recipe]][toolRequests++];
+    console.log('Tool request',name,'available',names.join(','),'canvas hint',JSON.stringify(body.messages).includes('InfCanvas assistant'));
     if (body.messages.at(-1)?.role === 'tool') console.log('Tool result',JSON.stringify(body.messages.at(-1).content).slice(0,140));
     send({role:'assistant',tool_calls:[{index:0,id:'call_'+toolRequests,type:'function',function:{name,arguments:JSON.stringify(args)}}]});
     send({},'tool_calls');
@@ -157,12 +158,12 @@ ${missing ? '' : `- id: dsh-mo-anything
   await prompt.click();
   await page.keyboard.insertText('山谷的黎明');
   await page.keyboard.press('Enter');
-  await exact('无限画布').waitFor();
+  await exact('InfCanvas').waitFor();
   await snapshot('host-conversation');
   const chatTab = await exact('对话').boundingBox();
-  const canvasTab = await exact('无限画布').boundingBox();
+  const canvasTab = await exact('InfCanvas').boundingBox();
   assert.ok(canvasTab.x > chatTab.x + chatTab.width && canvasTab.x - chatTab.x - chatTab.width <= 45);
-  await exact('无限画布').click();
+  await exact('InfCanvas').click();
   if (missing || legacy) {
     await css('.mi-gate .mi-btn').waitFor();
     const reason = await css('.mi-gate').innerText();
@@ -173,6 +174,7 @@ ${missing ? '' : `- id: dsh-mo-anything
   } else await checkCanvas();
 
   async function checkCanvas() {
+    await hostAgreement(page,snapshot);
     await css('.mi-welcome').waitFor();
     await drawSamples(page,samples);
     await snapshot('host-welcome');
@@ -283,13 +285,15 @@ ${missing ? '' : `- id: dsh-mo-anything
     await page.keyboard.press('Enter');
     await css('.mi-plan').waitFor({timeout:16000});
     await css('.mi-mini').getByText('节点草案已备好', {exact:false}).first().waitFor();
-    assert.equal(toolRequests,3);
-    assert.equal(toolResults.length,3);
-    const [inspection,catalog,result] = toolResults.map(x=>JSON.parse(x));
+    assert.equal(toolRequests,4);
+    assert.equal(toolResults.length,4);
+    const [inspection,catalog,tools,result] = toolResults.map(x=>JSON.parse(x));
     assert.equal(inspection.total,0);
     assert.ok(catalog.models[0].inputs.image);
+    assert.equal(tools.nodes[0].role,'table');
+    assert.ok(tools.nodes[0].fields.find(x=>x.port==='row').wire);
     assert.equal(result.ok,true);
-    const processRow=page.locator('.mi-mini [data-turn-process][data-turn-process-tool-calls="3"]').last();
+    const processRow=page.locator('.mi-mini [data-turn-process][data-turn-process-tool-calls="4"]').last();
     await processRow.waitFor({state:'attached'});
     const details=processRow;
     await details.click();
@@ -303,6 +307,8 @@ ${missing ? '' : `- id: dsh-mo-anything
     await css('.mi-plan summary').click();
     await snapshot('host-draft');
     await css('.mi-plan-apply').click();
+    // The previous saved badge remains visible during the draft fetch.
+    await page.locator('.mi-node').nth(2).waitFor();
     await css('.mi-save.saved').waitFor();
     assert.equal(await page.locator('.mi-node').count(),3);
     assert.equal(await page.locator('.mi-wire').count(),2);
@@ -312,6 +318,20 @@ ${missing ? '' : `- id: dsh-mo-anything
     await page.keyboard.press('Control+z');
     await css('.mi-welcome').waitFor();
     await css('.mi-save.saved').waitFor();
+    assert.equal(await page.locator('.mi-frame').count(),0);
+    await css('.mi-examples-open').click();
+    await css('[data-recipe="recipeDraft"]').click();
+    await css('.mi-frame header').waitFor();
+    await css('[data-role=branch] [data-param=take]').selectOption('b');
+    await css('[data-role=branch] .mi-generate').click();
+    await css('.mi-dialog-run .mi-primary').click();
+    await css('[data-role=writeText] .mi-tool-footer [aria-label="历史结果"]').waitFor();
+    assert.equal(await css('[data-role=branch] .mi-text-result textarea').inputValue(),'山谷的黎明');
+    await css('.mi-save.saved').waitFor();
+    await snapshot('host-branch');
+    await css('.mi-stage').focus();
+    for(let j=0;j<3;j++) await page.keyboard.press('Control+z');
+    await css('.mi-welcome').waitFor();
     await exact('图生视频模板').click();
     await css('.mi-node[data-kind=text] textarea').fill('清晨的远山，暖色晨光穿过层层蓝色山雾');
     await css('.mi-node[data-kind=video] textarea').fill('沿着山谷缓缓推近，薄雾流动');
@@ -386,6 +406,16 @@ ${missing ? '' : `- id: dsh-mo-anything
     await selectVideo('clip-image');
     assert.equal(await page.locator('.mi-pin.is-connected').count(),4);
     assert.equal(await page.locator('.mi-wire').count(),2);
+    await css('.mi-stage').focus();
+    await page.keyboard.press('Control+a');
+    await page.keyboard.press('c');
+    await css('.mi-frame-form input').fill('分镜一');
+    await css('.mi-frame-form .mi-primary').click();
+    await css('.mi-frame header').waitFor();
+    assert.equal(await css('.mi-frame header > span').textContent(),'3');
+    await css('.mi-stage').focus();
+    await page.keyboard.press('Control+z');
+    await css('.mi-frame').waitFor({state:'detached'});
     // DSH also has conversation hotkeys. Exercise the actual event hierarchy.
     const stage = css('.mi-stage');
     await stage.focus();
@@ -429,7 +459,7 @@ ${missing ? '' : `- id: dsh-mo-anything
     await page.keyboard.press('Control+End');
     await page.keyboard.insertText('已恢复');
     assert.match(await original.innerText(),/已恢复/);
-    await exact('无限画布').click();
+    await exact('InfCanvas').click();
     await css('.mi-node video').waitFor();
     await css('.mi-toggle-input').click();
     assert.match(await composer.innerText(),/已恢复/);

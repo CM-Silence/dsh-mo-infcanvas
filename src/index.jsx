@@ -1,8 +1,11 @@
 import React from 'react';
 import { Editor } from './editor.js';
 import { Workspace } from './workspace.jsx';
+import { AgreementGate } from './agreement.jsx';
+import termsStyle from './agreement.css';
 import { messages } from './locale.js';
 import style from './style.css';
+import toolsStyle from './tools.css';
 import assistantStyle from './assistant.css';
 import { installTranscript } from './assistant.jsx';
 
@@ -40,7 +43,7 @@ export function apply(ctx) {
   ctx.effect(() => {
     const tag = document.createElement('style');
     tag.dataset.plugin = 'dsh-mo-infcanvas';
-    tag.textContent = style + '\n' + assistantStyle;
+    tag.textContent = style + '\n' + toolsStyle + '\n' + assistantStyle + '\n' + termsStyle;
     document.head.appendChild(tag);
     return () => {
       tag.remove();
@@ -65,8 +68,10 @@ export function apply(ctx) {
       return current;
     }, [canvasSession]);
     if (!editor) return <div>{t('noSession')}</div>;
-    return <Workspace editor={editor} key={canvasSession} t={t} dark={dark}
-      host={host.useSession && host.useSessionStatus ? host : null} attach={attach}/>;
+    return <AgreementGate api={editor.api} key={canvasSession} dark={dark} t={t}>
+      <Workspace editor={editor} t={t} dark={dark}
+        host={host.useSession && host.useSessionStatus ? host : null} attach={attach}/>
+    </AgreementGate>;
   }
 
   ctx.slots.inject('conversation.view', () => ctx.slots.register({

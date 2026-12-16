@@ -1,7 +1,7 @@
 {
   "name": "dsh-mo-infcanvas",
-  "version": "0.2.1",
-  "description": "Session-based infinite media canvas for DeepSeek Harness and dsh-mo-anything",
+  "version": "0.4.1",
+  "description": "InfCanvas for DeepSeek Harness with text, data, local media tools and dsh-mo-anything generation",
   "license": "Apache-2.0",
   "author": "CM-Silence",
   "type": "module",
@@ -21,7 +21,7 @@
     "prepack": "npm run build"
   },
   "engines": { "dsh": ">=0.2.1-rc.2", "node": ">=22" },
-  "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "canvas", "image", "audio", "video"],
+  "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "canvas", "workflow", "image", "audio", "video"],
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.5",
     "dsh-mo-anything": ">=0.5.0"

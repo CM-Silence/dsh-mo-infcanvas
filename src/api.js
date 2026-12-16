@@ -1,6 +1,7 @@
 export function canvasApi(session) {
   const base = '/api/mo-infcanvas/';
   function url(route, params = {}) {
+    if (route === 'agreement') return base + route;
     return base + route + '?' + new URLSearchParams({ session, ...params });
   }
   async function send(route, method = 'GET', value, params, signal) {
@@ -17,6 +18,8 @@ export function canvasApi(session) {
     return data;
   }
   return {
+    agreement: signal => send('agreement','GET',undefined,{},signal),
+    accept: body => send('agreement','POST',body),
     load: () => send('board'),
     save: (board, revision) => send('board', 'PUT', { board, revision }),
     catalog: () => send('catalog'),
@@ -25,7 +28,7 @@ export function canvasApi(session) {
     consume: id => send('assistant','DELETE',undefined,{id}),
     optimize: (body, signal) => send('optimize', 'POST', body, {}, signal),
     file: (kind, id) => url('file', { kind, id }),
-    upload: (kind, file) => send('upload', 'POST', file, { kind }),
+    upload: (kind, file, signal) => send('upload', 'POST', file, { kind }, signal),
     start: (id, body) => send('job', 'POST', body, { id }),
     poll: id => send('job', 'GET', undefined, { id }),
     cancel: id => send('job', 'DELETE', undefined, { id })

@@ -1,6 +1,11 @@
 import React from 'react';
-import { findModel, fixed, generating, inputFor, MAX_PROMPT, MEDIA, modelForLink, modelPatch, presetOf, TYPES } from '../lib/graph.js';
-import { portOf, resolvedFields, textAt, wireAt } from '../lib/fields.js';
+import { findModel, fixed, generating, MAX_PROMPT, MEDIA, modelPatch, presetOf, TYPES } from '../lib/graph.js';
+import { specFor } from '../lib/tools.js';
+import { AddMenu } from './add-menu.jsx';
+import { RecipeList } from './examples.jsx';
+import { FrameForm } from './frame.jsx';
+import { downloadText, Wipe } from './tool-card.jsx';
+import { portOf, toolValue, resolvedFields, textAt, wireAt } from '../lib/fields.js';
 import { Field, fieldLabel, labelOf, Player } from './cards.jsx';
 import { Button, Icon } from './icons.jsx';
 
@@ -11,7 +16,12 @@ function MenuRow({ icon, label, hint, kind, children, active, danger, disabled, 
   </button>;
 }
 
-export function Menu({ ui, menu }) {
+export function Menu(props) {
+  const {menu} = props;
+  return menu.kind === 'add' ? <AddMenu key={menu.x+','+menu.y} {...props}/> : <OtherMenu {...props}/>;
+}
+
+function OtherMenu({ ui, menu }) {
   const { editor, t } = ui;
   const { kind, id, pin } = menu;
   const node = editor.getNode(id);
@@ -48,30 +58,8 @@ export function Menu({ ui, menu }) {
     providers.get(m.providerId).push(m);
   }
   const models = providers.get(provider?.id) || [];
-  const compatible = (role, type) => {
-    if (!pin) return true;
-    if (pin.side === 'out') return role === 'generate' && modelForLink(editor.catalog, type, editor.getNode(pin.id));
-    if (type !== pin.kind) return false;
-    return role === 'source' || inputFor(editor.getNode(pin.id), type, editor.catalog, pin.port)?.local;
-  };
-  const groups = ['generate', 'source'].map(role => {
-    const rows = (role === 'generate' ? MEDIA : TYPES).filter(k => compatible(role, k) &&
-      match(t(k + (role === 'generate' ? 'Node' : 'Source')) + ' ' + k));
-    return rows.length ? <React.Fragment key={role}>
-      <small>{t(role === 'generate' ? 'nodes' : 'sources')}</small>
-      {rows.map(k => <MenuRow key={k} icon={k} kind={k} label={t(k + (role === 'generate' ? 'Node' : 'Source'))}
-        disabled={locked} onClick={action(() => ui.create(k, role, menu.at, pin))}/>)}
-    </React.Fragment> : null;
-  });
-  const processors = ['join','format'].filter(role => (!pin || pin.kind === 'text') && match(t(role) + ' ' + role));
-  if (processors.length) groups.push(<React.Fragment key="processors">
-    <small>{t('processors')}</small>
-    {processors.map(role => <MenuRow key={role} icon={role} kind="text" label={t(role)} disabled={locked}
-      onClick={action(() => ui.create('text', role, menu.at, pin))}/>)}
-  </React.Fragment>);
   const selected = editor.state.selected;
-  const generators = selected.filter(i => generating(editor.getNode(i)));
-  const search = kind === 'models' || kind === 'add';
+  const generators = editor.selectedTargets();
   return <div className={'mi-popover mi-menu mi-menu-' + kind} ref={ref} style={position} role="menu"
     onContextMenu={e => e.preventDefault()} onKeyDown={e => {
       if (e.nativeEvent.isComposing) return;
@@ -90,20 +78,8 @@ export function Menu({ ui, menu }) {
       if (e.key === 'Enter') (items[index] || items[0]).click();
       else items[((index < 0 && e.key === 'ArrowUp' ? 0 : index) + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
     }}>
-    {search && <label className="mi-search"><Icon name="search" size={15}/><input autoFocus type="search"
-      placeholder={t(kind === 'add' ? 'search' : 'searchModels')} value={query} onChange={e => setQuery(e.target.value)}/></label>}
-    {kind === 'add' && <>
-      {groups.some(Boolean) ? groups : <small>{t('nothing')}</small>}
-      {!query && !pin && <>
-        <hr/>{item('upload', 'upload', () => ui.pickFile({ position: menu.at }), null, locked)}
-        {editor.clipboard && item('copy','paste',() => editor.paste(menu.at),'Ctrl V',locked)}
-        {editor.board.nodes.length > 0 && <>
-          <hr/>{item('fit', 'fit', () => ui.fit(), 'Home')}
-          {item('arrange', 'arrange', ui.arrange, null, locked)}
-          {item('select', 'selectAll', ui.selectAll, 'Ctrl A')}
-        </>}
-      </>}
-    </>}
+    {kind === 'models' && <label className="mi-search"><Icon name="search" size={15}/><input autoFocus type="search"
+      placeholder={t('searchModels')} value={query} onChange={e => setQuery(e.target.value)}/></label>}
     {kind === 'models' && node && <>
       {provider && <button type="button" className="mi-menu-row mi-model-back" onClick={() => openProvider(null)}
         title={t('allProviders')} aria-label={t('allProviders')}>
@@ -130,7 +106,19 @@ export function Menu({ ui, menu }) {
       </div>
       <hr/>{item('refresh', 'models', () => editor.refresh(true))}
     </>}
+    {kind==='frame' && editor.getFrame(id) && <>
+      {item('edit','editFrame',()=>ui.dialog('editFrame',id),'F2',locked)}
+      {item('play','runFrame',()=>ui.run(editor.targets(editor.contents(id).nodes),true),'Ctrl ↵',locked || !editor.targets(editor.contents(id).nodes).length)}
+      {item('fit','focus',()=>ui.fit(true),'F')}
+      <hr/>{item('copy','copy',()=>editor.copy(),'Ctrl C')}
+      {item('copy','duplicate',ui.duplicate,'Ctrl D',locked)}
+      {item('download','exportSelection',()=>ui.exportBoard(true))}
+      <hr/>{item('trash','removeFrame',()=>editor.remove(),'Del',locked,true)}
+    </>}
     {kind === 'node' && node && <>
+      {item('frame','addFrame',()=>ui.comment(),'C',locked)}
+      {item('download','exportSelection',()=>ui.exportBoard(true))}
+      {specFor(node)?.media && item('options','order',()=>ui.dialog('order',id),null,locked)}
       {generators.length > 0 && item('play', 'runSelected', () => ui.run(generators), 'Ctrl ↵', locked)}
       {generating(node) && item('options', 'settings', () => ui.dialog('settings', id), null, locked)}
       {item('edit', 'rename', () => ui.dialog('rename', id), 'F2', locked)}
@@ -149,17 +137,43 @@ export function Menu({ ui, menu }) {
       {item('cut', 'unlink', () => editor.remove([], id), 'Del', locked, true)}
     </>}
     {kind === 'more' && <>
+      {item('grid','examples',()=>ui.dialog('examples'),null,locked)}
       {item('refresh', 'models', () => editor.refresh(true), null, locked)}
       {item('save', 'save', () => editor.save(), 'Ctrl S')}
       {item('download','export',ui.exportBoard)}
+      {(editor.state.frame || selected.length>0) && item('download','exportSelection',()=>ui.exportBoard(true))}
+      {item('add','appendBoard',()=>ui.importBoard(true),null,locked)}
       {item('upload','import',ui.importBoard,'Ctrl O',locked)}
       <hr/>{item('arrange', 'arrange', ui.arrange, null, locked)}
       {item('map', 'map', ui.toggleMap)}
       {item('grid', ui.grid ? 'hideGrid' : 'showGrid', ui.toggleGrid, 'G')}
       {item('help', 'shortcuts', () => ui.dialog('shortcuts'), '?')}
-      <hr/>{item('trash','clear',() => ui.dialog('clear'),null,locked || !editor.board.nodes.length,true)}
+      {item('document', 'termsRead', () => ui.dialog('termsTitle'))}
+      <hr/>{item('trash','clear',() => ui.dialog('clear'),null,locked || !editor.objects.length,true)}
     </>}
   </div>;
+}
+
+function InputOrder({ui,node,model,incoming}) {
+  const {t,editor}=ui;
+  return <>
+    {incoming.length > 0 && <h4>{t('order')}</h4>}
+    {incoming.map(e => {
+      const siblings = incoming.filter(other => portOf(other) === portOf(e));
+      const index = siblings.indexOf(e);
+      const slot = model?.inputs[e.kind]?.slots?.[index];
+      const role = node.role==='compare' && e.kind==='image' ? (index?'B':'A') : e.kind === 'text' ? portOf(e) === 'text' ? t('prompt') : portOf(e).replace(/^option:/,'') : index + 1;
+      const label = [role,slot,labelOf(editor.getNode(e.from),t)].filter(Boolean).join(' · ');
+      return <div className={'mi-ref-row' + (editor.graph.invalid.has(e.id) ? ' is-broken' : '')} key={e.id} data-kind={e.kind}>
+        <Icon name={e.kind}/><span title={label}>{label}</span>
+        {siblings.length > 1 && <>
+          <Button icon="left" label={t('earlier')} disabled={editor.locked || index === 0} onClick={() => editor.reorder(e.id, -1)}/>
+          <Button icon="right" label={t('later')} disabled={editor.locked || index === siblings.length - 1} onClick={() => editor.reorder(e.id, 1)}/>
+        </>}
+        <Button icon="close" label={t('unlink')} disabled={editor.locked} onClick={() => editor.remove([], e.id)}/>
+      </div>;
+    })}
+  </>;
 }
 
 function Settings({ ui, node, close }) {
@@ -204,22 +218,7 @@ function Settings({ ui, node, close }) {
         <span>{port.local ? t('upload') : t('urlOnly')} · {t(port.exact ? 'required' : 'limit')} {port.max}</span></div>;
     })}
     {!MEDIA.some(k => model?.inputs[k]) && <p className="mi-support" data-kind="text"><Icon name="text"/>{t('text')}</p>}
-    {incoming.length > 0 && <h4>{t('order')}</h4>}
-    {incoming.map(e => {
-      const siblings = incoming.filter(other => portOf(other) === portOf(e));
-      const index = siblings.indexOf(e);
-      const slot = model?.inputs[e.kind]?.slots?.[index];
-      const role = e.kind === 'text' ? portOf(e) === 'text' ? t('prompt') : portOf(e).replace(/^option:/,'') : index + 1;
-      const label = [role,slot,labelOf(editor.getNode(e.from),t)].filter(Boolean).join(' · ');
-      return <div className={'mi-ref-row' + (editor.graph.invalid.has(e.id) ? ' is-broken' : '')} key={e.id} data-kind={e.kind}>
-        <Icon name={e.kind}/><span title={label}>{label}</span>
-        {siblings.length > 1 && <>
-          <Button icon="left" label={t('earlier')} disabled={index === 0} onClick={() => editor.reorder(e.id, -1)}/>
-          <Button icon="right" label={t('later')} disabled={index === siblings.length - 1} onClick={() => editor.reorder(e.id, 1)}/>
-        </>}
-        <Button icon="close" label={t('unlink')} onClick={() => editor.remove([], e.id)}/>
-      </div>;
-    })}
+    <InputOrder ui={ui} node={node} model={model} incoming={incoming}/>
     {bad && <p className="mi-problem">{t('badOption')}</p>}
     <footer><Button label={t('defaults')} onClick={() => update({ options: {}, size: '', aspect:'', tier:'', quality: '', imageMode: '', negative: '' })}>{t('defaults')}</Button>
       <Button type="submit" className="mi-primary" label={t('apply')}>{t('apply')}</Button></footer>
@@ -285,13 +284,34 @@ function Help({ t }) {
   return <>
     <div className="mi-legend">{TYPES.map(k => <span key={k} data-kind={k}><i/>{t(k)}</span>)}</div>
     <p>{t('linkHint')}</p><p className="mi-problem">{t('redHint')}</p>
+    <p className="mi-detail">{t('categoryHint')}</p>
+    <p className="mi-detail mi-use-hint"><Icon name="warning" size={15}/>{t('useHint')}</p>
     <div className="mi-shortcuts">{[
+      ['addFrame','C'],['editFrame','F2'],['moveFrame','Alt + '+t('drag')],['runFrame','Ctrl ↵'],
       ['add', 'Shift A'], ['pan', 'Space + ' + t('drag')], ['zoom','Ctrl + ' + t('wheel')],
       ['marquee', t('drag')], ['multi','Shift + ' + t('click')], ['fit', 'Home'], ['focus','F'], ['toggleGrid','G'],
       ['selectAll','Ctrl A'], ['copy','Ctrl C'], ['paste','Ctrl V'], ['duplicate','Ctrl D'],
       ['delete','Del'], ['unlink','Alt + ' + t('click')], ['undo','Ctrl Z'], ['redo','Ctrl Y'], ['save','Ctrl S'], ['runSelected','Ctrl ↵'],
       ['stop','Ctrl Alt ↵'], ['close','Esc']
     ].map(([key, value]) => <span key={key}>{t(key)}<kbd>{value}</kbd></span>)}</div>
+  </>;
+}
+
+function TextDialog({ui,node,field,close}) {
+  const {editor,t}=ui;
+  const data=toolValue(editor.graph,node);
+  const [draft,setDraft]=React.useState(field ? data.values[field] : data.text);
+  const readOnly=!field || editor.locked || !!wireAt(editor.graph,node.id,field);
+  return <>
+    <textarea autoFocus className="mi-long-prompt" value={draft} readOnly={readOnly} maxLength={MAX_PROMPT}
+      aria-label={t(field?'editText':'output')} onChange={e=>setDraft(e.target.value)}/>
+    <footer>
+      <Button icon="download" label={t('download')} onClick={()=>downloadText(node,draft)}>.txt</Button>
+      <Button icon="download" label="Markdown" onClick={()=>downloadText(node,draft,'md')}>.md</Button>
+      {!readOnly && <Button className="mi-primary" label={t('apply')} onClick={()=>{
+        editor.patch(node.id,{params:{...node.params,[field]:draft}});close();
+      }}>{t('apply')}</Button>}
+    </footer>
   </>;
 }
 
@@ -308,7 +328,7 @@ export function Dialog({ ui, modal, close }) {
     const original = document.activeElement;
     const dialog = ref.current;
     dialog.showModal();
-    if (kind === 'rename') dialog.querySelector('input').select();
+    if (kind === 'rename' || kind==='editFrame') dialog.querySelector('input').select();
     return () => { dialog.close(); original?.focus?.({ preventScroll: true }); };
   }, []);
   return <dialog className={'mi-popover mi-dialog mi-dialog-' + kind} ref={ref} onCancel={e => { e.preventDefault(); close(); }}
@@ -319,14 +339,20 @@ export function Dialog({ ui, modal, close }) {
       {kind === 'shortcuts' && <Help t={t}/>}
       {kind === 'ai' && <Refine ui={ui} node={node} close={close}/>}
       {kind === 'openPrompt' && <PromptEditor ui={ui} node={node} close={close}/>}
+      {kind==='examples' && <RecipeList ui={ui} close={close}/>}
+      {kind==='editFrame' && <FrameForm ui={ui} id={id} close={close} group={modal.group}/>}
+      {kind==='compare' && <Wipe ui={ui} node={node}/>}
+      {kind==='order' && <InputOrder ui={ui} node={node} incoming={editor.graph.incoming.get(id).filter(e=>e.kind!=='text')}/>}
+      {['editText','textResult'].includes(kind) && <TextDialog ui={ui} node={node} field={modal.field} close={close}/>}
       {kind === 'settings' && <Settings ui={ui} node={node} close={close}/>}
       {kind === 'rename' && <form onSubmit={e => { e.preventDefault(); editor.patch(id, { title: name.trim() }); close(); }}>
         <input value={name} maxLength={120} aria-label={t('rename')} placeholder={labelOf(node, t)} onChange={e => setName(e.target.value)}/>
         <footer><Button type="submit" className="mi-primary" label={t('apply')}>{t('apply')}</Button></footer>
       </form>}
-      {['history','preview'].includes(kind) && asset && <>
-        <div className="mi-large"><Player ui={ui} kind={node.kind} asset={asset} large/></div>
-        {result && <p className="mi-detail">{result.model} · {new Date(result.time).toLocaleString()}</p>}
+      {['history','preview'].includes(kind) && (asset || result?.text) && <>
+        {asset?<div className="mi-large"><Player ui={ui} kind={node.kind} asset={asset} large/></div>
+          : <textarea readOnly className="mi-long-prompt" aria-label={t('output')} value={result.text}/>}
+        {result && <p className="mi-detail">{specFor(node)?.run==='local'?t(node.role):result.model} · {new Date(result.time).toLocaleString()}</p>}
         <footer>
           {kind === 'history' && <>
             <Button icon="left" label={t('earlier')} disabled={index === 0} onClick={() => setIndex(index - 1)}/>
@@ -335,12 +361,14 @@ export function Dialog({ ui, modal, close }) {
             <Button icon="check" label={t('useResult')} disabled={editor.locked || index === 0 && !node.dirty}
               onClick={() => { editor.chooseResult(id, index); close(); }}>{t('useResult')}</Button>
           </>}
-          <a href={editor.api.file(node.kind, asset)} download={asset} className="mi-btn mi-primary"><Icon name="download"/>{t('download')}</a>
+          {asset?<a href={editor.api.file(node.kind, asset)} download={asset} className="mi-btn mi-primary"><Icon name="download"/>{t('download')}</a>:
+            <Button icon="download" label={t('download')} onClick={()=>downloadText(node,result.text)}>{t('download')}</Button>}
         </footer>
       </>}
       {confirm && <>
         <p>{t(modal.message)}</p>
-        {items && <ol>{items.map(i => <li key={i}>{labelOf(editor.getNode(i), t)} · {editor.getNode(i).model}</li>)}</ol>}
+        {modal.rows && <ol className="mi-batch-preview">{modal.rows.map((s,i)=><li key={i}>{s.slice(0,160)}</li>)}</ol>}
+        {items && <ol>{items.map(i => <li key={i}>{labelOf(editor.getNode(i), t)} · {editor.getNode(i).model || t('defaultAI')}</li>)}</ol>}
         <footer><Button label={t('cancel')} onClick={close}>{t('cancel')}</Button>
           <Button className="mi-primary" label={t(kind)} onClick={() => { close(); confirm(); }}>{t(kind)}{items && ' · ' + items.length}</Button>
         </footer>

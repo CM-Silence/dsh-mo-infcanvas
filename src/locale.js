@@ -1,7 +1,93 @@
 // DSH built-in locales, one complete row per UI string.
-const languages = ['zh', 'en', 'ja', 'es', 'fr', 'de', 'ru', 'pt'];
-const rows = `tab|无限画布|Canvas|無限キャンバス|Lienzo|Canevas|Leinwand|Холст|Tela
+import { LANGUAGES as languages } from '../lib/terms.js';
+import { termsRows } from './agreement-strings.js';
+const rows = `tab|InfCanvas|InfCanvas|InfCanvas|InfCanvas|InfCanvas|InfCanvas|InfCanvas|InfCanvas
 language|zh|en|ja|es|fr|de|ru|pt
+${termsRows}
+canvasActions|画布操作|Canvas actions|キャンバス操作|Acciones del lienzo|Actions du canevas|Leinwandaktionen|Действия с холстом|Ações da tela
+backToCategories|返回分类|Back to categories|カテゴリに戻る|Volver a las categorías|Retour aux catégories|Zurück zu den Kategorien|К категориям|Voltar às categorias
+categoryHint|在空白处右键或按 Shift + A，按分类添加节点，也可以直接搜索。用方向键切换，按 Enter 选择，Esc 返回。|Right-click empty space or press Shift + A to browse or search for nodes. Use the arrow keys, Enter to select and Esc to go back.|空白を右クリックするか Shift + A で、カテゴリからノードを選ぶか検索できます。矢印キーで移動、Enter で選択、Esc で戻ります。|Haz clic derecho en un espacio vacío o pulsa Mayús + A para explorar o buscar nodos. Usa las flechas, Intro para elegir y Esc para volver.|Clic droit dans une zone vide ou Maj + A pour parcourir les catégories ou chercher un nœud. Naviguez avec les flèches, validez avec Entrée et revenez avec Échap.|Rechtsklick auf eine freie Fläche oder Umschalt + A öffnet die Knotensuche und Kategorien. Mit Pfeiltasten navigieren, mit Enter auswählen und mit Esc zurückgehen.|Щёлкните правой кнопкой по пустому месту или нажмите Shift + A для поиска и выбора узлов по категориям. Стрелки перемещают фокус, Enter выбирает, Esc возвращает назад.|Clique com o botão direito em uma área vazia ou pressione Shift + A para navegar pelas categorias ou buscar nós. Use as setas, Enter para selecionar e Esc para voltar.
+useHint|使用有权使用的素材，尊重他人的肖像、声音和隐私。请勿冒充他人或用于诈骗。调用模型前检查将要发送的内容，分享前检查敏感信息和 AI 标识。|Use only authorized material. Respect privacy, likeness and voice rights. Avoid impersonation and fraud. Review what goes to the model and check for sensitive data and AI labels before sharing.|利用する権利のある素材を使い、肖像・声・プライバシーを尊重してください。なりすましや詐欺に使わず、モデルへの送信内容を確認し、共有前に機密情報や AI 表示を確認してください。|Usa materiales autorizados y respeta la imagen, la voz y la privacidad de los demás. Evita la suplantación y el fraude. Revisa lo que envías al modelo y comprueba los datos sensibles y las etiquetas de IA antes de compartir.|Utilisez des contenus autorisés et respectez la vie privée, l’image et la voix d’autrui. Évitez toute usurpation ou fraude. Vérifiez les envois au modèle et, avant de partager, les données sensibles et les mentions d’IA.|Nutze nur erlaubtes Material und respektiere Privatsphäre, Bild- und Stimmrechte. Vermeide Identitätsmissbrauch und Betrug. Prüfe die Daten vor dem Senden an das Modell und vor dem Teilen auch sensible Inhalte und KI-Kennzeichnungen.|Допускается использование материалов с соответствующими правами. Уважайте частную жизнь, изображение и голос других людей. Не выдавайте себя за других и не совершайте мошенничество. Проверяйте данные для модели, а перед публикацией — личные сведения и маркировку ИИ.|Use materiais autorizados e respeite a imagem, a voz e a privacidade das pessoas. Evite fraudes e falsidade ideológica. Confira o que envia ao modelo e verifique dados sensíveis e rótulos de IA antes de compartilhar.
+dataTools|数据与逻辑|Data & logic|データとロジック|Datos y lógica|Données et logique|Daten und Logik|Данные и логика|Dados e lógica
+localMedia|本地媒体处理|Local media tools|ローカルメディア処理|Medios locales|Traitement local|Lokale Medien|Обработка медиа|Mídia local
+list|逐行列表|Line list|行リスト|Lista por líneas|Liste par lignes|Zeilenliste|Список строк|Lista por linha
+table|表格取值 · CSV|Table lookup · CSV|表の値を取得 · CSV|Leer tabla · CSV|Lire un tableau · CSV|Tabelle auslesen · CSV|Ячейка таблицы · CSV|Ler tabela · CSV
+pickJson|JSON 提取|Extract JSON|JSON を抽出|Extraer JSON|Extraire du JSON|JSON auslesen|Извлечь из JSON|Extrair JSON
+replaceText|查找替换|Find and replace|検索と置換|Buscar y reemplazar|Rechercher et remplacer|Suchen und ersetzen|Найти и заменить|Localizar e substituir
+branch|文字选择 A/B|Text switch A/B|テキスト切替 A/B|Selector de texto A/B|Choix du texte A/B|Textauswahl A/B|Выбор текста A/B|Escolher texto A/B
+math|数值计算|Calculator|数値計算|Calculadora|Calculatrice|Rechner|Калькулятор|Calculadora
+document|文稿|Document|文書|Documento|Document|Dokument|Документ|Documento
+writeText|AI 写作|AI writing|AI ライティング|Redacción con IA|Rédaction IA|KI-Schreiben|Текст с ИИ|Redação com IA
+resize|图片裁切与缩放|Crop and resize|切り抜きとサイズ変更|Recortar y redimensionar|Rogner et redimensionner|Zuschnitt und Größe|Обрезка и размер|Cortar e redimensionar
+collage|图片拼版|Image grid|画像グリッド|Cuadrícula de imágenes|Grille d’images|Bildraster|Коллаж|Grade de imagens
+compare|图片对比 A/B|Compare images A/B|画像比較 A/B|Comparar imágenes A/B|Comparer les images A/B|Bildvergleich A/B|Сравнить изображения A/B|Comparar imagens A/B
+still|视频截帧|Video frame|動画のフレーム抽出|Fotograma de vídeo|Extraire une image vidéo|Videobild extrahieren|Кадр из видео|Quadro de vídeo
+palette|图片取色|Extract palette|配色を抽出|Extraer paleta|Extraire la palette|Farbpalette extrahieren|Извлечь палитру|Extrair paleta
+trimAudio|音频剪辑|Audio trim|音声カット|Recortar audio|Découper l’audio|Audio zuschneiden|Обрезка аудио|Cortar áudio
+onePerLine|每行一项|One item per line|1 行に 1 件|Un elemento por línea|Un élément par ligne|Ein Eintrag pro Zeile|По одному на строку|Um item por linha
+csvText|表格 · 首行为列名|Table with headers|先頭行は列名|Tabla con encabezado|Tableau avec en-têtes|Tabelle mit Kopfzeile|Таблица с заголовками|Tabela com cabeçalho
+jsonText|JSON 内容|JSON data|JSON データ|Datos JSON|Données JSON|JSON-Daten|Данные JSON|Dados JSON
+jsonPath|字段路径|Field path|フィールドパス|Ruta del campo|Chemin du champ|Feldpfad|Путь к полю|Caminho do campo
+pickColumn|取第几列|Column|列|Columna|Colonne|Spalte|Столбец|Coluna
+pickRow|取第几行|Row|行|Fila|Ligne|Zeile|Строка|Linha
+findText|查找|Find|検索|Buscar|Rechercher|Suchen|Найти|Localizar
+replaceWith|替换为|Replace with|置換後|Reemplazar por|Remplacer par|Ersetzen durch|Заменить на|Substituir por
+inputA|输入 A|Input A|入力 A|Entrada A|Entrée A|Eingang A|Вход A|Entrada A
+inputB|输入 B|Input B|入力 B|Entrada B|Entrée B|Eingang B|Вход B|Entrada B
+branchPick|使用哪一路|Use input|使用する入力|Usar entrada|Entrée active|Eingang wählen|Выбрать вход|Usar entrada
+operator|运算|Operation|演算|Operación|Opération|Rechenart|Операция|Operação
+min|较小值|Minimum|最小|Mínimo|Minimum|Minimum|Минимум|Mínimo
+max|较大值|Maximum|最大|Máximo|Maximum|Maximum|Максимум|Máximo
+instruction|写作要求|Instructions|指示|Instrucciones|Consignes|Anweisungen|Инструкции|Instruções
+widthPx|宽度 px|Width px|幅 px|Ancho px|Largeur px|Breite px|Ширина px|Largura px
+heightPx|高度 px|Height px|高さ px|Alto px|Hauteur px|Höhe px|Высота px|Altura px
+sizing|适配方式|Fit|配置方法|Ajuste|Ajustement|Einpassung|Масштаб|Ajuste
+cover|居中裁切|Center crop|中央で切り抜く|Recorte central|Rogner au centre|Mittig zuschneiden|Обрезать по центру|Corte central
+contain|完整放入|Fit inside|全体を収める|Encajar|Afficher en entier|Einpassen|Вписать|Encaixar
+stretch|拉伸填满|Stretch|引き伸ばす|Estirar|Étirer|Strecken|Растянуть|Esticar
+columns|每行张数|Columns|列数|Columnas|Colonnes|Spalten|Столбцов|Colunas
+tilePx|每格边长 px|Tile size px|タイル幅 px|Celda px|Case px|Kachelgröße px|Ячейка px|Célula px
+gapPx|间距 px|Gap px|間隔 px|Espacio px|Écart px|Abstand px|Отступ px|Espaço px
+forward|输出原图|Send original|出力する原画|Enviar original|Image à transmettre|Original ausgeben|Передать оригинал|Enviar original
+second|时间点（秒）|Time (s)|位置（秒）|Tiempo (s)|Instant (s)|Position (s)|Время (с)|Instante (s)
+colorCount|颜色数|Colors|色数|Colores|Couleurs|Farben|Цветов|Cores
+startSec|起点（秒）|Start (s)|開始（秒）|Inicio (s)|Début (s)|Start (s)|Начало (с)|Início (s)
+endSec|终点（秒，0 到末尾）|End (s, 0 to end)|終了（秒、0 で最後）|Fin (s, 0 hasta el final)|Fin (s, 0 jusqu’au bout)|Ende (s, 0 bis Ende)|Конец (с, 0 до конца)|Fim (s, 0 até o final)
+volume|音量 %|Volume %|音量 %|Volumen %|Volume %|Lautstärke %|Громкость %|Volume %
+fadeSec|淡入淡出（秒）|Fade in/out (s)|フェード（秒）|Fundido (s)|Fondu (s)|Blende (s)|Затухание (с)|Fade (s)
+frame|注释框|Comment frame|コメント枠|Marco de comentario|Cadre de commentaire|Kommentarrahmen|Рамка комментария|Quadro de comentário
+addFrame|添加注释框|Add comment frame|コメント枠を追加|Añadir marco|Ajouter un cadre|Rahmen hinzufügen|Добавить рамку|Adicionar quadro
+editFrame|编辑注释框|Edit comment frame|コメント枠を編集|Editar marco|Modifier le cadre|Rahmen bearbeiten|Изменить рамку|Editar quadro
+frameNote|写下这一组的用途、步骤或注意事项|Add a note about this group|グループの用途や手順を入力|Añade una nota sobre el grupo|Ajouter une note sur ce groupe|Notiz zur Gruppe|Заметка к этой группе|Adicione uma nota sobre o grupo
+frameColor|注释框颜色|Frame color|枠の色|Color del marco|Couleur du cadre|Rahmenfarbe|Цвет рамки|Cor do quadro
+frameHint|拖标题可移动框内完整包含的节点。按住 Alt 拖动只移框，拖右下角调整大小。|Drag the title to move all fully enclosed nodes. Alt-drag to move only the frame. Drag the bottom right to resize.|タイトルで枠内のノードを移動。Alt で枠のみ移動。右下でサイズ変更。|Arrastra el título para mover los nodos dentro. Alt mueve solo el marco. Ajusta el tamaño desde la esquina inferior derecha.|Faites glisser le titre pour déplacer les nœuds inclus. Alt déplace le cadre seul. Redimensionnez par le coin inférieur droit.|Titel zieht alle enthaltenen Knoten mit. Alt verschiebt nur den Rahmen. Größe unten rechts ändern.|Тяните заголовок для переноса всех вложенных узлов, с Alt только рамки. Размер меняется за правый нижний угол.|Arraste o título para mover os nós contidos. Alt move só o quadro. Redimensione pelo canto inferior direito.
+resizeFrame|调整注释框大小|Resize frame|枠のサイズ変更|Redimensionar marco|Redimensionner le cadre|Rahmengröße ändern|Размер рамки|Redimensionar quadro
+moveFrame|只移动框|Move frame only|枠のみ移動|Mover solo el marco|Déplacer le cadre seul|Nur Rahmen verschieben|Переместить только рамку|Mover só o quadro
+removeFrame|移除注释框，保留节点|Remove frame, keep nodes|ノードを残し枠を削除|Quitar marco y dejar nodos|Retirer le cadre, garder les nœuds|Rahmen entfernen, Knoten behalten|Удалить рамку, сохранив узлы|Remover quadro, manter nós
+runFrame|运行框内节点|Run frame|枠内を実行|Ejecutar marco|Exécuter le cadre|Rahmen ausführen|Запустить группу|Executar quadro
+exportSelection|导出选中部分|Export selection|選択範囲を書き出す|Exportar selección|Exporter la sélection|Auswahl exportieren|Экспорт выделенного|Exportar seleção
+appendBoard|追加工作流|Append workflow|ワークフローを追加|Añadir flujo|Ajouter un flux|Workflow anfügen|Добавить процесс|Anexar fluxo
+editText|打开正文|Open text|テキストを開く|Abrir texto|Ouvrir le texte|Text öffnen|Открыть текст|Abrir texto
+textResult|文字结果|Text result|テキスト出力|Resultado de texto|Texte obtenu|Textausgabe|Текстовый результат|Resultado de texto
+copyText|复制文字|Copy text|テキストをコピー|Copiar texto|Copier le texte|Text kopieren|Копировать текст|Copiar texto
+copied|已复制|Copied|コピーしました|Copiado|Copié|Kopiert|Скопировано|Copiado
+expandRows|按行展开|Expand rows|行ごとに展開|Expandir filas|Développer les lignes|Zeilen aufteilen|Развернуть строки|Expandir linhas
+batchHint|每行会复制一组下游节点，放到画布右侧。保留原流程，不会自动运行。|Each row adds a copy of the downstream nodes to the right. The original stays intact. Nothing runs automatically.|各行の後続ノードを右側に複製します。元は残り、自動実行しません。|Cada fila copia los nodos siguientes a la derecha. Se conserva el original y no se ejecuta nada.|Chaque ligne copie les nœuds suivants à droite. L’original est conservé. Aucune exécution automatique.|Jede Zeile kopiert die Folgeknoten nach rechts. Das Original bleibt. Kein automatischer Start.|Каждая строка создаст копию следующих узлов справа. Исходная схема сохранится. Запуска не будет.|Cada linha copia os nós seguintes à direita. O original permanece. Nada será executado.
+batchLimit|请提供 2 到 32 行非空内容|Supply 2 to 32 non-empty rows|空でない行を 2〜32 件用意してください|Usa de 2 a 32 filas no vacías|Fournissez 2 à 32 lignes non vides|2 bis 32 ausgefüllte Zeilen nötig|Нужно от 2 до 32 непустых строк|Use de 2 a 32 linhas não vazias
+defaultAI|DSH 默认对话模型|DSH default chat model|DSH の既定チャットモデル|Modelo de chat de DSH|Modèle de discussion DSH|DSH-Standardchatmodell|Чат-модель DSH|Modelo de chat do DSH
+localOnlyTask|本地处理|Processed locally|ローカル処理|Proceso local|Traitement local|Lokal verarbeitet|Локально|Processo local
+listExample|输入多行文字，每行一个版本|Enter one variation per line|1 行に 1 パターン|Escribe una variante por línea|Une variante par ligne|Eine Variante je Zeile|По одному варианту на строку|Uma variação por linha
+tableExample|粘贴表格，或把 CSV 文件拖入画布|Paste cells or drop a CSV onto the canvas|表を貼り付けるか CSV をキャンバスにドロップ|Pega celdas o arrastra un CSV al lienzo|Collez le tableau ou déposez un CSV sur le canevas|Zellen einfügen oder CSV auf die Leinwand ziehen|Вставьте таблицу или перетащите CSV на холст|Cole células ou arraste um CSV para a tela
+jsonExample|例如 {"shots":[{"title":"日出"}]}|Example {"shots":[{"title":"Sunrise"}]}|例 {"shots":[{"title":"日の出"}]}|Ejemplo {"shots":[{"title":"Amanecer"}]}|Exemple {"shots":[{"title":"Aube"}]}|Beispiel {"shots":[{"title":"Morgen"}]}|Пример {"shots":[{"title":"Восход"}]}|Exemplo {"shots":[{"title":"Amanhecer"}]}
+instructionExample|例如，把上文改写为三句旁白|For example, rewrite as three lines of narration|例文を 3 行のナレーションに書き換えて|Reescribe como tres líneas de narración|Reformule en trois phrases de narration|In drei Sätze Erzähltext umschreiben|Перепишите в три строки дикторского текста|Transforme em três falas de narração
+zeroDivisor|除数不能为 0|Cannot divide by zero|0 で割れません|No se puede dividir por cero|Division par zéro impossible|Division durch null nicht möglich|Нельзя делить на ноль|Não é possível dividir por zero
+badJsonPath|请检查 JSON 和字段路径|Check the JSON and field path|JSON とパスを確認してください|Revisa el JSON y la ruta|Vérifiez le JSON et le chemin|JSON und Feldpfad prüfen|Проверьте JSON и путь|Verifique o JSON e o caminho
+badTable|需要列名和至少一行数据，请检查列号|Check the header, data rows and column|列名、データ行、列番号を確認|Revisa encabezado, datos y columna|Vérifiez en-têtes, lignes et colonne|Kopfzeile, Daten und Spalte prüfen|Проверьте заголовки, данные и столбец|Verifique cabeçalho, dados e coluna
+rowMissing|请输入列表并选择有效行|Add items and choose an existing row|項目を追加し、有効な行を選択|Añade datos y elige una fila válida|Ajoutez des données et choisissez une ligne valide|Einträge hinzufügen und gültige Zeile wählen|Добавьте данные и выберите строку|Adicione itens e escolha uma linha válida
+twoImages|请连接至少两张本地图片|Connect at least two local images|ローカル画像を 2 枚以上接続|Conecta al menos dos imágenes locales|Reliez au moins deux images locales|Mindestens zwei lokale Bilder verbinden|Подключите два локальных изображения|Conecte ao menos duas imagens locais
+localOnly|请连接导入的素材或上游生成结果|Connect an imported file or a generated result|取り込んだ素材か生成結果を接続|Conecta un archivo importado o un resultado|Reliez un fichier importé ou un résultat|Importierte Datei oder Ergebnis verbinden|Подключите файл или результат генерации|Conecte um arquivo importado ou resultado
+mediaFailed|无法处理该素材，请检查文件和格式|Cannot process this file. Check its format.|ファイルと形式を確認してください|Comprueba el archivo y su formato|Vérifiez le fichier et son format|Datei und Format prüfen|Проверьте файл и его формат|Verifique o arquivo e o formato
+badTime|时间超出范围或结束早于起点|Check the time range against the clip duration|時間範囲を確認してください|Revisa los tiempos del clip|Vérifiez les temps de l’extrait|Zeitbereich des Clips prüfen|Проверьте временной диапазон|Verifique os tempos do clipe
 hideGrid|隐藏网格|Hide grid|グリッドを非表示|Ocultar cuadrícula|Masquer la grille|Raster ausblenden|Скрыть сетку|Ocultar grade
 showGrid|显示网格|Show grid|グリッドを表示|Mostrar cuadrícula|Afficher la grille|Raster anzeigen|Показать сетку|Mostrar grade
 toggleGrid|显示或隐藏网格|Toggle grid|グリッドの表示切替|Alternar cuadrícula|Afficher ou masquer la grille|Raster umschalten|Переключить сетку|Alternar grade
@@ -14,12 +100,12 @@ assistant|画布助手|Canvas assistant|キャンバスアシスタント|Asiste
 chatProgress|对话进度|Chat progress|会話の進行状況|Progreso del chat|Suivi de la discussion|Chatverlauf|Ход диалога|Progresso da conversa
 hideInput|收起输入框|Hide composer|入力欄を閉じる|Ocultar entrada|Masquer la saisie|Eingabe ausblenden|Свернуть поле ввода|Ocultar entrada
 hideChat|收起聊天栏|Hide chat|チャットを閉じる|Ocultar chat|Masquer la discussion|Chat ausblenden|Свернуть чат|Ocultar conversa
-chatHint|告诉助手你想搭建的工作流|Describe the workflow you want to build|作成したいワークフローを伝えてください|Describe el flujo que quieres crear|Décrivez le flux à créer|Beschreibe den gewünschten Workflow|Опишите нужный рабочий процесс|Descreva o fluxo que deseja criar
+chatHint|向助手描述需要搭建的工作流|Describe the desired workflow|作成したいワークフローを伝えてください|Describe el flujo que quieres crear|Décrivez le flux à créer|Beschreibe den gewünschten Workflow|Опишите нужный рабочий процесс|Descreva o fluxo que deseja criar
 proposal|工作流草案|Workflow draft|ワークフローの下書き|Borrador de flujo|Brouillon de flux|Workflow-Entwurf|Черновик процесса|Rascunho de fluxo
 addDraft|添加到画布|Add to canvas|キャンバスに追加|Añadir al lienzo|Ajouter au canevas|Zur Leinwand hinzufügen|Добавить на холст|Adicionar à tela
 dismissDraft|忽略草案|Dismiss draft|下書きを破棄|Descartar borrador|Ignorer le brouillon|Entwurf verwerfen|Отклонить черновик|Descartar rascunho
 draftStale|模型或引用的节点已更改，请让助手重新搭建|Models or referenced nodes changed. Ask the assistant for a new draft.|モデルまたは参照ノードが変更されました。下書きを再作成してください|Cambiaron los modelos o nodos. Pide otro borrador.|Les modèles ou nœuds ont changé. Demandez un autre brouillon.|Modelle oder Knoten geändert. Neuen Entwurf anfordern.|Модели или узлы изменились. Запросите новый черновик.|Modelos ou nós alterados. Solicite outro rascunho.
-draftAdded|工作流已添加，可撤销|Workflow added. You can undo this.|追加しました。元に戻せます|Flujo añadido. Puedes deshacerlo.|Flux ajouté. Action réversible.|Workflow hinzugefügt. Rückgängig möglich.|Процесс добавлен. Можно отменить.|Fluxo adicionado. É possível desfazer.
+draftAdded|工作流已添加，可撤销|Workflow added. Undo is available.|追加しました。元に戻せます|Flujo añadido. Puedes deshacerlo.|Flux ajouté. Action réversible.|Workflow hinzugefügt. Rückgängig möglich.|Процесс добавлен. Можно отменить.|Fluxo adicionado. É possível desfazer.
 searchFields|搜索参数名称或说明|Search parameter names or descriptions|パラメータ名や説明を検索|Buscar parámetros o descripciones|Chercher un paramètre ou une description|Parameter oder Beschreibung suchen|Поиск по параметрам и описаниям|Buscar parâmetros ou descrições
 on|开启|On|オン|Activado|Activé|Ein|Вкл.|Ativado
 off|关闭|Off|オフ|Desactivado|Désactivé|Aus|Выкл.|Desativado
@@ -42,7 +128,24 @@ sources|素材|Sources|素材|Recursos|Sources|Quellen|Материалы|Fontes
 nodes|生成节点|Generators|生成ノード|Generadores|Générateurs|Generatoren|Генераторы|Geradores
 add|添加节点|Add node|ノードを追加|Añadir nodo|Ajouter un nœud|Knoten hinzufügen|Добавить узел|Adicionar nó
 welcome|从一个节点开始|Start with a node|ノードから始めましょう|Empieza con un nodo|Commencez par un nœud|Mit einem Knoten beginnen|Начните с узла|Comece com um nó
-welcomeHint|双击空白处添加节点，或拖入图片和视频|Double-click to add a node, or drop images and videos here|ダブルクリックで追加、または画像や動画をドロップ|Haz doble clic o arrastra imágenes y vídeos|Double-cliquez ou déposez des images ou des vidéos|Doppelklicken oder Bilder und Videos ablegen|Дважды нажмите или перетащите фото и видео|Clique duas vezes ou arraste imagens e vídeos
+welcomeHint|双击空白处添加节点，或拖入文字、表格和媒体文件|Double-click to add nodes, or drop text files, tables and media|ダブルクリックでノードを追加、または文書・表・メディアをドロップ|Haz doble clic para añadir nodos o arrastra texto, tablas o multimedia|Double-cliquez pour ajouter des nœuds ou déposez du texte, des tableaux ou des médias|Doppelklicken für Knoten oder Text, Tabellen und Medien ablegen|Дважды нажмите для добавления узлов или перетащите документы, таблицы и медиа|Clique duas vezes para adicionar nós ou solte documentos, tabelas e mídia
+examples|工作流示例|Workflow examples|ワークフローの例|Ejemplos de flujos|Exemples de flux|Beispiele|Примеры процессов|Exemplos de fluxos
+recipeHint|选一个示例加入画布。所有节点都可以改，不会自动运行。|Add an editable example to the canvas. Nothing runs automatically.|編集できる例を追加します。自動実行はしません。|Añade un ejemplo editable al lienzo. No se ejecuta automáticamente.|Ajoutez un exemple modifiable. Rien ne s’exécute automatiquement.|Ein bearbeitbares Beispiel hinzufügen. Es startet nicht automatisch.|Добавьте пример для редактирования. Автозапуска нет.|Adicione um exemplo editável. Nada será executado automaticamente.
+recipeTable|批量整理文案|Clean up a column|表の文章を一括整理|Editar una columna|Nettoyer une colonne|Spalte bearbeiten|Обработать столбец|Editar uma coluna
+recipeTableHint|逐行取出表格文字，统一用词，再输出文稿。|Read rows, replace words and export a document.|表から行ごとに取り出し、語句を置換して文書にします。|Lee filas, sustituye palabras y exporta un documento.|Lisez les lignes, remplacez des mots et exportez le texte.|Zeilen lesen, Wörter ersetzen und Dokument exportieren.|Прочтите строки, замените слова и сохраните текст.|Leia as linhas, substitua palavras e exporte um documento.
+recipeDraft|原稿与 AI 改写|Original or AI rewrite|原文と AI リライト|Original o versión de IA|Original ou réécriture IA|Original oder KI-Text|Исходник или текст ИИ|Original ou versão da IA
+recipeDraftHint|从原稿开始，切到 B 可运行 DSH 对话模型。|Start with the original. Switch to B to use DSH chat.|まず原文を表示。B に切り替えると DSH チャットを使えます。|Empieza con el original. Elige B para usar el chat de DSH.|Commencez avec l’original. Choisissez B pour utiliser DSH.|Mit dem Original beginnen. B verwendet den DSH-Chat.|Начните с оригинала. Для чата DSH выберите B.|Comece pelo original. Escolha B para usar o chat do DSH.
+recipeCompare|裁图与配色|Crop and pick colors|切り抜きと配色|Recorte y colores|Recadrage et couleurs|Zuschnitt und Farben|Обрезка и палитра|Recorte e cores
+recipeCompareHint|导入一张图片，裁成方形，滑动对比并提取色号。|Import a photo, crop a square, compare and extract its palette.|画像を正方形に切り抜き、比較して色を抽出します。|Recorta una foto en cuadrado, compara y extrae la paleta.|Recadrez en carré, comparez et extrayez les couleurs.|Bild quadratisch zuschneiden, vergleichen und Farben extrahieren.|Обрежьте фото в квадрат, сравните и извлеките цвета.|Recorte uma foto em quadrado, compare e extraia a paleta.
+recipeVideo|三帧分镜拼版|Three-frame storyboard|3 コマの絵コンテ|Guion de tres cuadros|Storyboard en trois images|Storyboard mit drei Bildern|Три кадра в ряд|Storyboard de três quadros
+recipeVideoHint|从同一个视频截取第 0、1、2 秒的画面，拼成一排。|Capture frames at 0, 1 and 2 seconds and place them side by side.|動画の 0、1、2 秒の画像を横に並べます。|Une fotogramas de los segundos 0, 1 y 2 en una fila.|Alignez trois images prises à 0, 1 et 2 secondes.|Bilder bei 0, 1 und 2 Sekunden nebeneinander anordnen.|Расположите рядом кадры на 0, 1 и 2 секундах.|Una os quadros de 0, 1 e 2 segundos numa fileira.
+sampleRiver|江面|river|川|río|fleuve|Fluss|рекой|rio
+sampleLake|湖面|lake|湖|lago|lac|See|озером|lago
+sampleDay|清晨，江面上的薄雾慢慢散去。|Morning mist lifts from the river.|朝、川の霧が晴れていく。|Se disipa la niebla sobre el río.|La brume du matin se lève sur le fleuve.|Der Morgennebel über dem Fluss lichtet sich.|Утром туман над рекой рассеивается.|A neblina da manhã se dissipa sobre o rio.
+sampleNight|傍晚，江面映出第一盏渔灯。|The first lantern glows on the river at dusk.|夕暮れ、川に最初の漁火が映る。|El primer farol se refleja en el río al atardecer.|Le premier fanal se reflète sur le fleuve.|Die erste Laterne spiegelt sich im Fluss.|Над рекой зажигается первый фонарь.|A primeira lanterna se reflete no rio ao anoitecer.
+process|运行|Run|実行|Ejecutar|Exécuter|Starten|Выполнить|Executar
+processing|处理中|Processing|処理中|Procesando|En cours|Verarbeitung|Обработка|Processando
+processed|处理完成|Processing complete|処理完了|Proceso completado|Traitement terminé|Verarbeitung abgeschlossen|Обработка завершена|Processamento concluído
 template|图生视频模板|Image to video|画像から動画へ|Imagen a vídeo|Image en vidéo|Bild zu Video|Из фото в видео|Imagem para vídeo
 noTemplate|需要生图模型和支持本地参考图的视频模型|Add an image model and a video model that accepts local images.|画像モデルとローカル画像対応の動画モデルが必要です|Añade modelos de imagen y de vídeo que acepten imágenes locales.|Ajoutez un modèle image et un modèle vidéo acceptant les images locales.|Bildmodell und Videomodell mit lokalen Bildeingaben erforderlich.|Нужны модель изображений и видеомодель с локальными изображениями.|Adicione um modelo de imagem e um de vídeo que aceite imagens locais.
 search|搜索节点|Search nodes|ノードを検索|Buscar nodos|Chercher un nœud|Knoten suchen|Поиск узлов|Buscar nós
@@ -55,7 +158,7 @@ prompt|提示词|Prompt|プロンプト|Prompt|Prompt|Prompt|Запрос|Prompt
 openPrompt|提示词编辑与预览|Prompt editor and preview|プロンプトの編集とプレビュー|Editar y previsualizar prompt|Édition et aperçu du prompt|Prompt bearbeiten und ansehen|Редактор и просмотр запроса|Editar e visualizar prompt
 fullPrompt|应用预设后|With preset applied|適用後のプロンプト|Con el preajuste|Avec le préréglage|Mit Vorlage|С шаблоном|Com predefinição
 write|写下提示词…|Write a prompt…|プロンプトを入力…|Escribe un prompt…|Saisissez un prompt…|Prompt eingeben…|Введите запрос…|Escreva um prompt…
-linked|已接入上游文字，断开后恢复草稿|Linked text replaces your draft until disconnected.|接続中は入力元を使用。切断すると下書きに戻ります|Desconecta para recuperar tu borrador.|Débranchez pour retrouver votre brouillon.|Nach dem Trennen wird der Entwurf wiederhergestellt.|После отключения вернётся черновик.|Desconecte para restaurar o rascunho.
+linked|已接入上游文字，断开后恢复草稿|Linked text replaces the draft until disconnected.|接続中は入力元を使用。切断すると下書きに戻ります|Desconectar para recuperar el borrador.|Déconnecter pour retrouver le brouillon.|Nach dem Trennen wird der Entwurf wiederhergestellt.|После отключения вернётся черновик.|Desconecte para restaurar o rascunho.
 join|文字拼接|Join text|テキスト結合|Unir texto|Assembler du texte|Texte verbinden|Соединить текст|Juntar texto
 format|文本模板|Text template|テキストテンプレート|Plantilla de texto|Modèle de texte|Textvorlage|Шаблон текста|Modelo de texto
 processors|文本处理|Text tools|テキスト処理|Herramientas de texto|Outils de texte|Textwerkzeuge|Обработка текста|Ferramentas de texto
@@ -133,7 +236,7 @@ saved|已保存|Saved|保存済み|Guardado|Enregistré|Gespeichert|Сохран
 saving|保存中|Saving|保存中|Guardando|Enregistrement|Speichert|Сохранение|Salvando
 export|导出工作流|Export workflow|ワークフローを書き出す|Exportar flujo|Exporter le flux|Ablauf exportieren|Экспорт схемы|Exportar fluxo
 import|导入工作流|Import workflow|ワークフローを読み込む|Importar flujo|Importer le flux|Ablauf importieren|Импорт схемы|Importar fluxo
-importHint|替换当前画布？可以撤销。素材文件仅在原会话可用。|Replace the canvas? You can undo. Files stay in the original session.|置き換えますか？元に戻せます。素材は元のセッションのみで使えます。|¿Reemplazar? Se puede deshacer. Los archivos quedan en la sesión original.|Remplacer le canevas ? Action réversible. Les fichiers restent dans la session initiale.|Ersetzen? Rückgängig möglich. Dateien bleiben in der ursprünglichen Sitzung.|Заменить холст? Действие обратимо. Файлы остаются в исходном сеансе.|Substituir? É possível desfazer. Os arquivos ficam na sessão original.
+importHint|替换当前画布？可以撤销。素材文件仅在原会话可用。|Replace the canvas? This can be undone. Files stay in the original session.|置き換えますか？元に戻せます。素材は元のセッションのみで使えます。|¿Reemplazar? Se puede deshacer. Los archivos quedan en la sesión original.|Remplacer le canevas ? Action réversible. Les fichiers restent dans la session initiale.|Ersetzen? Rückgängig möglich. Dateien bleiben in der ursprünglichen Sitzung.|Заменить холст? Действие обратимо. Файлы остаются в исходном сеансе.|Substituir? É possível desfazer. Os arquivos ficam na sessão original.
 exportHint|工作流包含提示词和链接，不含媒体文件|Includes prompts and URLs. Media files stay in this session.|プロンプトと URL のみ。素材はセッションに残ります。|Incluye prompts y enlaces. No incluye archivos.|Inclut les prompts et liens, sans fichiers.|Mit Prompts und Links, ohne Mediendateien.|С запросами и ссылками, без файлов.|Inclui prompts e links, sem arquivos.
 shortcuts|快捷键与操作|Keyboard & mouse|ショートカットと操作|Teclado y ratón|Clavier et souris|Tastatur und Maus|Клавиши и мышь|Teclado e mouse
 zoom|以光标为中心缩放|Zoom at cursor|カーソル位置で拡大縮小|Zoom en el cursor|Zoom sur le pointeur|Am Zeiger zoomen|Масштаб у курсора|Zoom no cursor
@@ -172,7 +275,7 @@ noAI|请在 DSH 中配置默认对话模型|Set a default chat model in DSH.|DSH
 aiFailed|优化未完成，原文已保留|Refinement failed. Original kept.|最適化できません。原文を保持しました|No se pudo mejorar. Se conservó el original.|Échec. Texte original conservé.|Optimierung fehlgeschlagen. Original bleibt.|Ошибка улучшения. Исходный текст сохранён.|Falha na otimização. Original preservado.
 fileMissing|素材已丢失，请重新导入或生成|File missing. Import or generate it again.|素材がありません。再読み込みまたは再生成してください|Falta el archivo. Vuelve a importarlo o generarlo.|Fichier absent. Importez-le ou régénérez-le.|Datei fehlt. Erneut importieren oder erzeugen.|Файл не найден. Загрузите или создайте заново.|Arquivo ausente. Importe ou gere novamente.
 forbidden|需要 DSH 所有者权限|DSH owner access required.|DSH 所有者の権限が必要です|Se requiere acceso de propietario.|Accès propriétaire requis.|DSH-Inhaberzugriff erforderlich.|Нужны права владельца DSH.|É preciso acesso de proprietário.
-conflict|其他窗口已保存新版本。请先导出本地工作流再重新加载。|Another window saved changes. Export your copy before reloading.|別の画面で保存済みです。書き出してから再読み込みしてください。|Otra ventana guardó cambios. Exporta antes de recargar.|Modifié ailleurs. Exportez avant de recharger.|Anderes Fenster hat gespeichert. Vor dem Neuladen exportieren.|Изменено в другом окне. Экспортируйте перед обновлением.|Outra janela salvou. Exporte antes de recarregar.
+conflict|其他窗口已保存新版本。请先导出本地工作流再重新加载。|Another window saved changes. Export a copy before reloading.|別の画面で保存済みです。書き出してから再読み込みしてください。|Otra ventana guardó cambios. Exporta antes de recargar.|Modifié ailleurs. Exportez avant de recharger.|Anderes Fenster hat gespeichert. Vor dem Neuladen exportieren.|Изменено в другом окне. Экспортируйте перед обновлением.|Outra janela salvou. Exporte antes de recarregar.
 reload|重新加载|Reload|再読み込み|Recargar|Recharger|Neu laden|Перезагрузить|Recarregar
 loadFailed|无法读取画布|Cannot load canvas.|読み込みに失敗しました|No se pudo cargar.|Chargement impossible.|Laden fehlgeschlagen.|Не удалось загрузить.|Falha ao carregar.
 saveFailed|保存失败，点击重试|Save failed. Click to retry.|保存失敗。クリックして再試行|Error al guardar. Reintentar.|Échec d’enregistrement. Réessayer.|Speichern fehlgeschlagen. Erneut versuchen.|Не сохранено. Нажмите для повтора.|Falha ao salvar. Tentar novamente.
@@ -185,11 +288,11 @@ toolbar|画布工具栏|Canvas tools|キャンバスツール|Herramientas|Outil
 limit|数量上限|Maximum inputs|入力上限|Máximo|Maximum|Maximum|Максимум|Máximo
 required|需要|Required|必要|Obligatorio|Requis|Erforderlich|Требуется|Obrigatório
 drop|松开以添加素材|Drop to add media|ドロップして素材を追加|Soltar para añadir|Déposer pour ajouter|Zum Hinzufügen ablegen|Отпустите для добавления|Solte para adicionar
-recovered|已找回生成结果，后续节点可手动运行|Result restored. Run downstream nodes when ready.|結果を復元しました。後続ノードは手動で実行できます|Resultado recuperado. Ejecuta los siguientes nodos cuando quieras.|Résultat récupéré. Lancez les nœuds suivants à votre rythme.|Ergebnis wiederhergestellt. Folgeknoten bei Bedarf starten.|Результат восстановлен. Следующие узлы можно запустить вручную.|Resultado recuperado. Execute os próximos nós quando quiser.
+recovered|已找回生成结果，后续节点可手动运行|Result restored. Run downstream nodes when ready.|結果を復元しました。後続ノードは手動で実行できます|Resultado recuperado. Ejecuta los siguientes nodos cuando quieras.|Résultat récupéré. Les nœuds suivants peuvent être lancés.|Ergebnis wiederhergestellt. Folgeknoten bei Bedarf starten.|Результат восстановлен. Следующие узлы можно запустить вручную.|Resultado recuperado. Execute os próximos nós quando quiser.
 jobChanged|画布已更改，未覆盖当前结果。请先核对服务商记录|The canvas changed. Current results kept. Check the provider before retrying.|キャンバス変更のため上書きしません。再実行前に提供元を確認してください|El lienzo cambió. Resultados conservados. Comprueba el proveedor antes de repetir.|Canevas modifié. Résultats conservés. Vérifiez auprès du fournisseur avant de relancer.|Leinwand geändert. Ergebnisse behalten. Vor erneutem Start Anbieter prüfen.|Холст изменён. Результаты сохранены. Перед повтором проверьте статус у провайдера.|Tela alterada. Resultados mantidos. Confira o provedor antes de repetir.
 connect|连接|Connect|接続|Conectar|Relier|Verbinden|Соединить|Conectar
 clear|清空画布|Clear canvas|すべて消去|Vaciar lienzo|Effacer le canevas|Leinwand leeren|Очистить холст|Limpar tela
-clearHint|移除所有节点和连线？可通过撤销恢复。|Remove all nodes and links? You can undo this.|すべてのノードと接続を削除しますか？元に戻せます。|¿Quitar todos los nodos y enlaces? Se puede deshacer.|Supprimer tous les nœuds et liens ? Action réversible.|Alle Knoten und Verbindungen entfernen? Rückgängig möglich.|Удалить все узлы и связи? Можно отменить.|Remover todos os nós e conexões? É possível desfazer.`;
+clearHint|移除所有节点和连线？可通过撤销恢复。|Remove all nodes and links? This can be undone.|すべてのノードと接続を削除しますか？元に戻せます。|¿Quitar todos los nodos y enlaces? Se puede deshacer.|Supprimer tous les nœuds et liens ? Action réversible.|Alle Knoten und Verbindungen entfernen? Rückgängig möglich.|Удалить все узлы и связи? Можно отменить.|Remover todos os nós e conexões? É possível desfazer.`;
 export const messages = Object.fromEntries(languages.map(lang => [lang, {}]));
 for (const row of rows.split('\n')) {
   const [key, ...translations] = row.split('|');

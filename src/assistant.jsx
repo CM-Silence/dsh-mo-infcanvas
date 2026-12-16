@@ -75,6 +75,7 @@ function WorkflowPreview({ editor, draft, t, onAccept, onDismiss, busy }) {
         {draft.nodes.map(n => <li key={n.id}>
           <strong>{names.get(n.id)}</strong>{n.model && ' · ' + n.model}
           {n.prompt && <p>{n.prompt}</p>}
+          {n.params && <p>{Object.values(n.params).filter(Boolean).join(' · ').slice(0,240)}</p>}
           {n.parts && <p>{n.parts.filter(Boolean).join(n.separator)}</p>}
           {draft.edges.filter(e => e.to === n.id).map(e => <small key={e.id}>{names.get(e.from)} → {e.port}</small>)}
         </li>)}
