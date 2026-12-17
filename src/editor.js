@@ -1,21 +1,24 @@
 import {
-  bindEnum, createNode, connectionIssue, conversionFor, descendants, emptyBoard, fixed, generating, inspect, initialPreset, inputFor, MAX_NODES,
-  modelForLink, makeCall, modelPatch, output, planRun, preferredModel, presetOf, readBoard, requestFor, uid
+  bindEnum, createNode, connectionIssue, conversionFor, emptyBoard, fixed, generating, inspect, initialPreset, inputFor, MAX_NODES,
+  modelForLink, makeCall, modelPatch, output, presetOf, readBoard, requestFor, uid
 } from '../lib/graph.js';
-import { activeInput, executes, firstPort, multiple, resizeOperands, specFor } from '../lib/tools.js';
-import { canRead, definition, freeName, isReader, isVariable, nameKey, reference } from '../lib/variables.js';
+import { activeInput, executes, firstPort, MAX_ARMS, multiple, resizeOperands, specFor } from '../lib/tools.js';
+import { canRead, isAccess, isSetter, nameKey, variableList } from '../lib/variables.js';
+import { armKey, controlLink, ENTRY, EXEC, execIssue, mainStart } from '../lib/control.js';
+import { freshRun, prepareRun, playRun } from '../lib/execution.js';
+import { initialVariable, placeAccess, retarget, updateDeclaration } from './bindings.js';
 import { OPERANDS } from '../lib/operators.js';
 import { MAX_FRAMES } from '../lib/frames.js';
-import { boundary, dependsOn, expandGraph, flowMap, flowNode, isCall, needsPlan, portFor, replaceSheet, sheet, sourceNode } from '../lib/flows.js';
-import { createFlow, importedFlows, portableSelection } from './flow-editor.js';
-import { dirtyFrom, disconnect, recordResult, storeSheet } from './invalidate.js';
+import { boundary, dependsOn, expandGraph, flowMap, flowNode, isCall, needsPlan, portFor, replaceSheet, sheet, sourceNode, startOf } from '../lib/flows.js';
+import { createFlow, importedFlows, portableSelection, templateFlow } from './flow-editor.js';
+import { changedContent, dirtyFrom, disconnect, invalidateCalls, recordResult, storeSheet } from './invalidate.js';
 import { runLocal } from './media.js';
 import { accommodate, append, duplicateFragment, expandRows, framed, members, resizeFrame, tidyBoard } from './sections.js';
 import { combining, enumEntries, sameBinding, fieldValue, partKey, portOf, textOutput, toolValue } from '../lib/fields.js';
 import { canvasApi } from './api.js';
 import { jobTicket, waitForResult } from './jobs.js';
 import { validateAdditions } from '../lib/workflows.js';
-import { arrange, bounds, conversionSpot, fit, freeSpot, vacantSpot, WIDTH } from './layout.js';
+import { arrange, bounds, conversionSpot, fit, freeSpot, vacantSpot } from './layout.js';
 
 const blankCatalog = { models: [], presets: {}, active: {} };
 const applyNodes = (board, fn) => ({ ...board, nodes: board.nodes.map(fn) });
@@ -25,6 +28,7 @@ export class Editor {
     this.session = session;
     this.ticket = jobTicket(session);
     this.listeners = new Set();
+    this.sessions=new Map();
     this.past = [];
     this.future = [];
     this.state = {
@@ -52,18 +56,58 @@ export class Editor {
   get project() { return this.state.board; }
   get scope() { return this.state.scope; }
   get board() { return sheet(this.project,this.scope); }
-  get globalGraph() {
-    if(!this.scope) return this.graph;
-    if(this.globalCache?.project!==this.project || this.globalCache.catalog!==this.catalog)
-      this.globalCache={project:this.project,catalog:this.catalog,value:inspect(this.project,this.catalog)};
-    return this.globalCache.value;
+  get live() { return this.sessions.get(this.scope); }
+  get variables() { return variableList(this.board,this.scope && this.project); }
+  variable(key) { return this.variables.find(v=>v.key===key)?.node; }
+  variableOf(node) { return this.variable(node.variableId); }
+  variableValue(key) {
+    if(this.graph.plan?.values.has(key)) return this.graph.plan.values.get(key);
+    return this.variable(key)?.value;
   }
-  get variables() {
-    const local=this.board.nodes.filter(isVariable).map(node=>({node,key:node.id}));
-    return this.scope ? [...local,...this.project.nodes.filter(isVariable).map(node=>({node,key:'@'+node.id,global:true}))] : local;
+  accessCount(key) {
+    if(this.scope && !key.startsWith('@')) return this.board.nodes.filter(n=>n.variableId===key).length;
+    const id=key.replace(/^@/,'');
+    return this.project.nodes.filter(n=>n.variableId===id).length+
+      (this.project.flows || []).reduce((n,f)=>n+f.nodes.filter(v=>v.variableId==='@'+id).length,0);
   }
-  variableOf(reader) {
-    return reader.globalId ? this.project.nodes.find(n=>n.id===reader.globalId && isVariable(n)) : definition(this.graph,reader);
+  declare(kind,title,pin,position,global=false,initial) {
+    if(this.locked) return;
+    const external=global && !!this.scope;
+    try {
+      const variable={...initialVariable(this,kind,title,pin,external),...initial};
+      const host=external?this.project:this.board;
+      let next={...host,variables:[...host.variables || [],variable]};
+      let read;
+      if(pin) {
+        // A global declared from a subworkflow still needs its reader on
+        // the active sheet. The declaration and the new wire undo together.
+        const access=placeAccess(this,external?this.board:next,variable,(external?'@':'')+variable.id,
+          position,pin.side==='in'?pin:null,false);
+        next=external?invalidateCalls(replaceSheet(next,this.scope,access.board),this.scope):access.board;
+        read=access.node;
+      }
+      if(external?this.changeProject(next):this.change(next)) {
+        if(read) this.select([read.id]);
+        return {variable,key:(external?'@':'')+variable.id,read};
+      }
+    } catch(error) {this.notify(error.code || 'badGraph',{error:true});}
+  }
+  editVariable(key,patch) {
+    if(this.locked) return;
+    const existing=this.variable(key);
+    if(!existing) return;
+    const external=key.startsWith('@'), host=external?this.project:this.board;
+    let variable;
+    if(patch) {
+      variable={...patch,title:patch.title.trim(),id:existing.id};
+      if(!variable.title || host.variables.some(v=>v!==existing && nameKey(v.title)===nameKey(variable.title)))
+        return this.notify('duplicateVariable',{error:true});
+      if(!canRead(existing,variable) && this.accessCount(key)) return this.notify('variableInUse',{error:true});
+    }
+    try {
+      const next=readBoard(updateDeclaration(host,key,variable));
+      return external ? this.changeProject(next) : this.change(next);
+    } catch(error) {this.notify(error.code || 'badGraph',{error:true});}
   }
   switchTab(scope='',close) {
     if(this.locked || scope && !this.project.flows?.some(f=>f.id===scope)) return;
@@ -76,6 +120,7 @@ export class Editor {
     if(this.locked) return;
     const tabs=this.state.tabs.filter(id=>board.flows?.some(f=>f.id===id));
     if(scope && !tabs.includes(scope)) tabs.push(scope);
+    this.sessions.clear();
     return this.commit(board,true,undefined,{tabs,scope,selected,wire:null,frame:null,selectedFrames:[]});
   }
   newFlow(rect,t,fold=false) {
@@ -85,12 +130,19 @@ export class Editor {
       if(this.changeProject(project,call ? this.scope : flow.id,call ? [call.id] : [])) return flow;
     } catch(error) {this.notify(error.code || 'badGraph',{error:true});}
   }
-  addCall(flowId,point) {
+  addCall(flowId,point,pin) {
     if(this.locked || !this.graph.flows.has(flowId)) return;
     if(dependsOn(this.graph.flows,flowId,this.scope)) return this.notify('recursiveFlow',{error:true});
     const call=makeCall(flowId,point);
     Object.assign(call,vacantSpot(this.graph,call,point));
-    if(this.change({...this.board,nodes:[...this.board.nodes,call]})) { this.select([call.id]); return call; }
+    const board={...this.board,nodes:[...this.board.nodes,call]};
+    if(pin?.kind===EXEC) {
+      const from=pin.side==='out'?pin.id:call.id,to=pin.side==='in'?pin.id:call.id;
+      const issue=execIssue(new Map(this.graph.nodes).set(call.id,call),this.graph.exec,from,to,pin.side==='out'?pin.port:EXEC);
+      if(issue) return this.notify(issue,{error:true});
+      board.exec=[...this.graph.exec,controlLink(uid(),from,to,pin.side==='out'?pin.port:EXEC)];
+    }
+    if(this.change(board)) {this.select([call.id]);return call;}
   }
   deleteFlow(id) {
     if([this.project,...this.project.flows].some(layer=>layer.nodes.some(n=>n.flowId===id)))
@@ -99,13 +151,18 @@ export class Editor {
   }
   get catalog() { return this.state.catalog; }
   get graph() {
-    const { nodes, edges, flows } = this.board;
-    if (this.cached?.nodes !== nodes || this.cached.edges !== edges || this.cached.flows!==flows || this.cached.catalog !== this.catalog) {
-      this.cached = { nodes, edges, flows, catalog: this.catalog, value: inspect(this.board, this.catalog) };
+    const {nodes,edges,flows,entry,exec,variables}=this.board;
+    const live=this.live,c=this.cached;
+    if(!c || c.nodes!==nodes || c.edges!==edges || c.flows!==flows || c.catalog!==this.catalog ||
+      c.live!==live || c.entry!==entry || c.exec!==exec || c.variables!==variables || c.globals!==this.project.variables) {
+      this.cached={nodes,edges,flows,entry,exec,variables,live,globals:this.project.variables,
+        catalog:this.catalog,value:inspect(this.board,this.catalog,live)};
     }
     return this.cached.value;
   }
-  get objects() { return [...this.board.nodes,...this.board.frames||[]]; }
+  get visibleNodes() {return this.board.entry?[this.board.entry,...this.board.nodes]:this.board.nodes;}
+  get objects() { return [...this.visibleNodes,...this.board.frames||[]]; }
+  get hasContent() {return !!(this.board.nodes.length || this.board.frames?.length);}
   getFrame(id=this.state.frame) { return this.board.frames?.find(f=>f.id===id); }
   getNode(id) { return this.graph.nodes.get(id) || this.graph.runtime?.nodes.get(id); }
   get runtime() {return this.graph.runtime || this.graph;}
@@ -123,6 +180,9 @@ export class Editor {
         if (seq !== this.sequence) return;
         this.revision = data.revision;
         this.saved = readBoard(data.board);
+        if([data.board,...data.board.flows || []].some(layer=>layer.variables===undefined && layer.nodes.some(isAccess)))
+          this.notify('separatedVariables');
+        this.sessions.clear();
         this.ready = true;
         this.set({ board: this.saved, scope:'', tabs:[], selected: [], wire: null, frame:null, selectedFrames:[], saving: 'saved' });
       }
@@ -138,7 +198,7 @@ export class Editor {
     if ((board.frames?.length||0) > MAX_FRAMES || board.nodes.length > MAX_NODES || board.edges.length > 3000) return this.notify('tooLarge', { error: true });
     try {
       const before=this.board;
-      const topology=board.edges!==before.edges || board.nodes.length!==before.nodes.length;
+      const topology=board.edges!==before.edges || board.exec!==before.exec || board.nodes.length!==before.nodes.length;
       if(topology && needsPlan(board)) expandGraph(board);
       board=accommodate(before,board,this.graph,this.catalog);
       const project=storeSheet(this.project,this.scope,board,before);
@@ -150,6 +210,7 @@ export class Editor {
           expandGraph(sheet(project,flow.id));
         if(needsPlan(project)) expandGraph(project);
       }
+      if(changedContent(before,board)) this.sessions.clear();
       return this.commit(project,history,group);
     } catch(error) {
       this.notify(error.code || 'badGraph',{error:true});
@@ -190,7 +251,7 @@ export class Editor {
         const { revision } = await this.api.save(board, this.revision);
         this.revision = revision;
         this.saved = board;
-        if (this.task?.job) this.rememberJob();
+        if (this.task?.jobs.size) this.rememberJob();
       } catch (error) {
         this.set({ saving: error.code === 'conflict' ? 'conflict' : 'saveFailed' });
         this.notify(this.state.saving, { error: true });
@@ -221,6 +282,7 @@ export class Editor {
     (redo ? this.past : this.future).push(this.checkpoint());
     this.group = undefined;
     const previous=stack.pop();
+    this.sessions.clear();
     const board=previous.scope===this.scope ? replaceSheet(previous.board,this.scope,{...sheet(previous.board,this.scope),view:this.board.view}) : previous.board;
     this.set({...previous,board,error:null});
     this.queueSave();
@@ -255,7 +317,7 @@ export class Editor {
   }
   moveSelection(dx,dy,group,ids=this.selectionIds()) {
     const move=n=>ids.has(n.id) ? {...n,x:n.x+dx,y:n.y+dy} : n;
-    this.change({...this.board,frames:this.board.frames.map(move),nodes:this.board.nodes.map(move)},true,group);
+    this.change({...this.board,...(this.board.entry && {entry:move(this.board.entry)}),frames:this.board.frames.map(move),nodes:this.board.nodes.map(move)},true,group);
   }
   dragFrame(id,dx,dy,group,contents=this.contents(id),resize=false) {
     const frame=this.getFrame(id);
@@ -279,7 +341,13 @@ export class Editor {
   // selected task can still be run independently to inspect an alternative.
   targets(scope) {
     const graph=this.runtime,plan=this.graph.plan;
+    const start=startOf(this.board)?.id;
+    const program=plan?.programs.get(start) || [];
+    const detached=this.board.exec?.length && !this.board.exec.some(edge=>edge.from===start);
+    if((program.length || detached) && (!scope || scope.some(n=>n.id===start))) return [start];
     let pool=scope || this.board.nodes;
+    const actions=pool.filter(n=>program.includes(n.id) || isCall(n) && plan?.programs.get(n.id)?.length);
+    if(scope && actions.length===scope.length) return actions.map(n=>n.id);
     if(plan) {
       const allowed=new Set(pool.map(n=>n.id));
       const exposed=plan.exposed;
@@ -292,12 +360,15 @@ export class Editor {
       });
     }
     const ids=new Set(pool.map(n=>n.id));
-    const sinks=new Set(pool.filter(n=>!graph.outgoing.get(n.id).some(e=>ids.has(e.to))).map(n=>n.id));
+    // An unsequenced write is dormant. Do not enqueue a model that feeds
+    // only its data input just because the setter is a graph sink.
+    const sinks=new Set(pool.filter(n=>!isSetter(n) && !graph.outgoing.get(n.id).some(e=>ids.has(e.to))).map(n=>n.id));
     const live=new Set(sinks);
     for(const id of live) for(const e of graph.incoming.get(id)) {
       if(ids.has(e.from) && !graph.inactive.has(e.id)) live.add(e.from);
     }
-    return pool.filter(n=>live.has(n.id) && (executes(n) || sinks.has(n.id) && graph.pending.has(n.id))).map(n=>n.id);
+    const scheduled=pool.filter(n=>live.has(n.id) && (executes(n) || sinks.has(n.id) && graph.pending.has(n.id))).map(n=>n.id);
+    return [...new Set([...actions.map(n=>n.id),...scheduled.filter(id=>!actions.some(n=>this.owner(id)===n.id))])];
   }
   selectedTargets() {
     const nodes=this.state.selected.map(id=>this.getNode(id)).filter(Boolean);
@@ -308,22 +379,19 @@ export class Editor {
   }
   patch(id, patch, group) {
     const node=this.getNode(id);
-    let readers;
-    if(isVariable(node)) {
-      if(patch.conditional===false && this.modeLocked(id)) return this.notify('lockMode',{error:true});
-      if(patch.title!==undefined) {
-        const title=patch.title.trim();
-        if(!title || title.length>120 || this.board.nodes.some(n=>n!==node && isVariable(n) && nameKey(n.title)===nameKey(title)))
-          return this.notify('duplicateVariable',{error:true});
-        patch={...patch,title};
-        readers=new Set(this.graph.outgoing.get(id).filter(reference).map(e=>e.to));
-      }
-    } else if(isReader(node) && patch.title!==undefined) return;
-    const board = applyNodes(this.board, n => n.id === id ? { ...n, ...patch } :
-      readers?.has(n.id) ? {...n,title:patch.title} : n);
-    if(readers && !this.scope && board.flows) board.flows=board.flows.map(f=>applyNodes(f,
-      n=>n.globalId===id ? {...n,title:patch.title} : n));
+    if(isAccess(node) && ('title' in patch || 'binding' in patch || 'variableId' in patch)) return;
+    if(isSetter(node) && patch.conditional===false && this.modeLocked(id)) return this.notify('lockMode',{error:true});
+    const board=applyNodes(this.board,n=>n.id===id ? {...n,...patch} : n);
     return this.change(Object.keys(patch).every(k => ['title','expanded'].includes(k)) ? board : dirtyFrom(board, [id]), true, group);
+  }
+  changeArms(id,delta) {
+    const node=this.getNode(id);
+    if(this.locked || node?.role!=='sequence' || Math.abs(delta)!==1) return;
+    const count=Number(node.params.count)+delta;
+    if(count<2 || count>MAX_ARMS) return;
+    if(delta<0 && this.graph.exec.some(e=>e.from===id && e.out===armKey(count)))
+      return this.notify('execOccupied',{error:true});
+    this.patch(id,{params:{count:String(count)}});
   }
   changeOperands(id,delta) {
     const node=this.getNode(id);
@@ -337,20 +405,23 @@ export class Editor {
   addDraft(draft, rect) {
     if (this.locked || !draft) return false;
     try {
-      if(this.scope && draft.edges.some(edge=>this.project.nodes.some(node=>node.id===edge.from))) this.switchTab('');
+      if(this.scope && (draft.exec?.length || draft.nodes.some(n=>n.variableId) ||
+          draft.edges.some(edge=>this.project.nodes.some(node=>node.id===edge.from)))) this.switchTab('');
       const { combined, index } = validateAdditions(this.board,draft,this.catalog);
       // Lay out just the new subgraph. The old cards never jump, including
       // when an upstream output on this board is wired into the proposal.
       const ids = new Set(draft.nodes.map(n=>n.id));
-      const sub = { ...emptyBoard(), flows:this.project.flows, nodes:draft.nodes, edges:draft.edges.filter(e=>ids.has(e.from)) };
+      const sub={...emptyBoard(),flows:this.project.flows,nodes:draft.nodes,variables:combined.variables,
+        edges:draft.edges.filter(e=>ids.has(e.from)),exec:draft.exec || []};
       const arranged = arrange(sub,inspect(sub,this.catalog));
-      const old = this.objects.length && bounds(this.objects,this.graph);
+      const old = this.hasContent && bounds(this.objects,this.graph);
       const x = old ? old.x + old.width + 125 : 0;
       const y = old ? old.y : 0;
       const added = arranged.nodes.map(n=>({...n,x:n.x+x,y:n.y+y}));
       const frame=draft.frame && framed({...combined,nodes:added},[...ids],index,{x,y},draft.title||'');
-      const board = readBoard({ ...combined, nodes:[...this.board.nodes,...added],
-        ...(frame && {frames:[...combined.frames,frame]}),view:fit(frame?[frame]:added,rect,index) });
+      const entry=!old && this.board.entry?mainStart(x-310,y):null;
+      const board = readBoard({ ...combined, ...(entry && {entry}),nodes:[...this.board.nodes,...added],
+        ...(frame && {frames:[...combined.frames,frame]}),view:fit([...(entry?[entry]:[]),...frame?[frame]:added],rect,index) });
       if (!this.change(board)) return false;
       if(frame) this.selectFrame(frame.id); else this.select([...ids]);
       this.notify('draftAdded');
@@ -360,62 +431,32 @@ export class Editor {
       return false;
     }
   }
-  addReader(variableId,position,pin) {
-    const variable=this.variables.find(v=>v.key===variableId)?.node;
-    if(this.locked || !isVariable(variable) || pin && pin.side!=='in') return;
-    if(variable.kind==='enum' && !variable.binding) return this.notify('missingEnum',{error:true});
-    const node=createNode(variable.kind,'readVariable',position,this.catalog);
-    Object.assign(node,vacantSpot(this.graph,node,position));
-    node.title=variable.title;
-    if(variable.kind==='enum') node.binding=variable.binding;
-    const link={id:uid(),from:variable.id,to:node.id,kind:variable.kind,port:'variable'};
-    if(variableId.startsWith('@')) node.globalId=variable.id;
-    let board={...this.board,nodes:[...this.board.nodes,node],edges:node.globalId?this.board.edges:[...this.board.edges,link]};
-    if(pin) {
-      const issue=connectionIssue(inspect(board,this.catalog),this.catalog,node.id,pin.id,pin.kind,pin.port);
-      if(issue) return this.notify(issue,{error:true});
-      const edge={id:uid(),from:node.id,to:pin.id,kind:pin.kind,port:pin.port || pin.kind};
-      board=dirtyFrom({...board,edges:[...board.edges,edge]},[pin.id]);
-    }
-    if(this.change(board)) {this.select([node.id]);return node;}
+  addAccess(key,position,pin,write=false) {
+    const variable=this.variable(key);
+    if(this.locked || !variable) return;
+    try {
+      const {node,board}=placeAccess(this,this.board,variable,key,position,pin,write);
+      if(this.change(board)) {this.select([node.id]);return node;}
+    } catch(error) {this.notify(error.code || 'badGraph',{error:true});}
   }
-  bindReader(id,variableId) {
-    const node=this.getNode(id), variable=this.variables.find(v=>v.key===variableId)?.node;
-    if(this.locked || !isReader(node) || !canRead(variable,node) || this.variableOf(node)===variable) return;
-    if(descendants(this.graph.outgoing,[id]).has(variableId)) return this.notify('cycle',{error:true});
-    const edges=this.board.edges.filter(e=>e.to!==id);
-    const globalId=variableId.startsWith('@')?variable.id:undefined;
-    if(!globalId) edges.push({id:uid(),from:variableId,to:id,kind:node.kind,port:'variable'});
-    const board=applyNodes(this.board,n=>n.id===id ? {...n,title:variable.title,globalId} : n);
-    return this.change(dirtyFrom({...board,edges},[id]));
+  addReader(key,position,pin) {return this.addAccess(key,position,pin);}
+  addSetter(key,position,pin) {return this.addAccess(key,position,pin,true);}
+  bindReader(id,key) {
+    const node=this.getNode(id),variable=this.variable(key);
+    if(this.locked || !isAccess(node) || !canRead(variable,node) || node.variableId===key) return;
+    const board=applyNodes(this.board,n=>n.id!==id?n:retarget(n,key,variable));
+    return this.change(dirtyFrom(board,[id,node.variableId]));
   }
   add(kind, role, position, pin, values = {}) {
     const node = { ...createNode(kind, role, freeSpot(this.board.nodes, position), this.catalog), ...values };
     let board = { ...this.board, nodes: [...this.board.nodes, node] };
-    if(isVariable(node)) {
-      node.title=freeName(this.board.nodes,node.title.trim() || role);
-      if(pin) {
-        const parent=this.getNode(pin.id);
-        if(!parent || pin.kind!==kind) return this.notify('wrongType',{error:true});
-        if(pin.side==='out') node.conditional=false;
-        else {
-          // Promote in place. A connected input keeps its original producer.
-          const [edge]=this.edgesFor(pin);
-          if(edge) {
-            if(this.graph.invalid.has(edge.id)) return this.notify(this.graph.invalid.get(edge.id),{error:true});
-            node.conditional=false;
-            board.edges=board.edges.map(e=>e===edge ? {...e,to:node.id,port:'a'} : e);
-          } else if(kind!=='enum') {
-            const field=this.graph.fields.get(pin.id)?.find(f=>f.port===pin.port);
-            const slot=portFor(parent,'in',pin.port,this.graph.flows);
-            const value=slot ? parent.params?.[pin.port] ?? slot.value : field ? fieldValue(parent,field) : combining(parent) ? parent.parts.find((_,i)=>partKey(i)===pin.port) :
-              generating(parent) ? parent.prompt : parent.params?.[pin.port];
-            if(value!=null && (kind==='text' || value!=='')) node.params.a=String(value);
-          }
-        }
-      }
-    }
-    if (pin) {
+    if(isAccess(node)) return this.addAccess(values.variableId,position,pin,isSetter(node));
+    if(pin?.kind===EXEC) {
+      const from=pin.side==='out'?pin.id:node.id,to=pin.side==='in'?pin.id:node.id;
+      const issue=execIssue(new Map(this.graph.nodes).set(node.id,node),this.graph.exec,from,to,pin.side==='out'?pin.port:EXEC);
+      if(issue) return this.notify(issue,{error:true});
+      board.exec=[...this.graph.exec,controlLink(uid(),from,to,pin.side==='out'?pin.port:EXEC)];
+    } else if (pin) {
       if(node.kind==='enum' && pin.kind==='enum') {
         const parent=this.getNode(pin.id);
         const binding=pin.side==='in' ? inputFor(parent,pin.kind,this.catalog,pin.port,this.graph)?.binding : sourceNode(this.graph,pin.id,pin.port)?.binding;
@@ -440,13 +481,19 @@ export class Editor {
       if (issue) { this.notify(issue, { error: true }); return; }
       board = dirtyFrom({ ...board, edges: [...board.edges, { id: uid(), from, to, kind: pin.kind, port, ...(out && {out}) }] }, [to]);
     }
-    if(isVariable(node)) Object.assign(node,vacantSpot(this.graph,node,position));
     if (this.change(board)) { this.select([node.id]); return node; }
   }
   link(first, last) {
     if (first.side===last.side) return this.notify('wrongType',{error:true});
     const [out,input]=first.side==='out'?[first,last]:[last,first];
     const to=input.id, from=out.id;
+    if(out.kind===EXEC || input.kind===EXEC) {
+      if(input.kind!==out.kind) return this.notify('wrongType',{error:true});
+      const issue=execIssue(this.graph.nodes,this.graph.exec,from,to,out.port);
+      if(issue) return this.notify(issue,{error:true});
+      if(this.change({...this.board,exec:[...this.graph.exec,controlLink(uid(),from,to,out.port)]})) this.select([to]);
+      return;
+    }
     let {kind,port=kind}=input;
     let nodes=this.board.nodes, graph=this.graph;
     if(input.append) {
@@ -476,7 +523,8 @@ export class Editor {
     if(this.change(dirtyFrom({...this.board,nodes,edges},[to]))) this.select([to]);
   }
   edgesFor({id,side,port,kind}) {
-    return side === 'out' ? (this.graph.outgoing.get(id) || []).filter(e=>!reference(e) && (!e.out || !port || e.out===port)) :
+    if(kind===EXEC || port===EXEC) return this.graph.exec.filter(e=>side==='out'?e.from===id && (!port || (e.out || EXEC)===port):e.to===id);
+    return side === 'out' ? (this.graph.outgoing.get(id) || []).filter(e=>!e.out || !port || e.out===port) :
       (this.graph.incoming.get(id) || []).filter(edge => portOf(edge) === (port || kind));
   }
   unlink(pin) {
@@ -484,11 +532,11 @@ export class Editor {
     if (wires.length) this.remove([], wires);
   }
   remove(ids = this.state.selected, wire = this.state.wire) {
+    ids=ids.filter(id=>!boundary(this.getNode(id)));
     const frames = wire ? this.board.frames : this.board.frames.filter(f=>!this.state.selectedFrames.includes(f.id));
     if (!ids.length && !wire && frames.length===this.board.frames.length) return;
     const removed = new Set(Array.isArray(wire) ? wire : [wire]);
-    const {board,dropped}=disconnect({...this.board,frames},e=>removed.has(e.id),
-      ids.filter(id=>!boundary(this.getNode(id))));
+    const {board,dropped}=disconnect({...this.board,frames},e=>removed.has(e.id),ids);
     if (this.change(dirtyFrom(board, dropped.map(e => e.to)))) this.select([]);
   }
   reorder(id, direction) {
@@ -504,19 +552,14 @@ export class Editor {
   exportSelection() { return portableSelection(this); }
   selection(mode) {
     const selected=this.selectionIds();
+    selected.delete(ENTRY);
     if(mode) for(const n of this.board.nodes) if(boundary(n)) selected.delete(n.id);
     if (!selected.size) return;
-    if(mode==='export') {
-      // A portable selection includes the definitions and their dependencies.
-      const required=new Set(this.board.edges.filter(e=>reference(e) && selected.has(e.to)).map(e=>e.from));
-      for(const id of required) {
-        selected.add(id);
-        for(const edge of this.graph.incoming.get(id)) required.add(edge.from);
-      }
-    }
+    const internal=e=>selected.has(e.from) && selected.has(e.to);
     return {
-      nodes: this.board.nodes.filter(n => selected.has(n.id)),
-      edges: this.board.edges.filter(e => selected.has(e.to) && (selected.has(e.from) || mode==='copy' && reference(e))),
+      nodes:this.board.nodes.filter(n=>selected.has(n.id)),
+      edges:this.board.edges.filter(internal),
+      exec:this.graph.exec.filter(internal),
       frames:this.board.frames.filter(f=>selected.has(f.id))
     };
   }
@@ -534,28 +577,21 @@ export class Editor {
     if(this.change(dirtyFrom(board,dropped.map(e=>e.to)))) this.select([]);
   }
   paste(point,fragment=this.clipboard,rect) {
-    if (!fragment || this.locked || !(fragment.nodes.length || fragment.frames?.length)) return;
+    if (!fragment || this.locked || !(fragment.nodes.length || fragment.frames?.length || fragment.variables?.length || fragment.flows?.length)) return;
     const box=bounds([...fragment.nodes,...fragment.frames||[]],this.graph);
     const dx=point ? point.x-box.x : fragment.frames?.length ? box.width+54 : 44;
     const dy=point ? point.y-box.y : fragment.frames?.length ? 0 : 48;
     const group=duplicateFragment(fragment,dx,dy);
-    // Moving a main-canvas read into a function promotes it to a global
-    // reference. A foreign local definition must never leak across scopes.
-    const ids=new Set(group.nodes.map(n=>n.id));
-    const byId=new Map(group.nodes.map(n=>[n.id,n]));
-    group.edges=group.edges.filter(e=>{
-      if(!reference(e) || ids.has(e.from)) return true;
-      if(fragment.sourceScope===this.scope) return this.graph.nodes.has(e.from);
-      if(!fragment.sourceScope && this.scope && this.project.nodes.some(n=>n.id===e.from))
-        byId.get(e.to).globalId=e.from;
-      return false;
-    });
-    if(!this.scope) for(const n of group.nodes) if(n.globalId) {
-      if(canRead(this.getNode(n.globalId),n)) group.edges.push({id:uid(),kind:n.kind,from:n.globalId,to:n.id,port:'variable'});
-      delete n.globalId;
+    // Clipboard references stay attached only inside the same accessible scope.
+    if(fragment.sourceScope!==undefined && fragment.sourceScope!==this.scope) {
+      for(const n of group.nodes) if(isAccess(n)) {
+        if(!fragment.sourceScope) n.variableId='@'+n.variableId;
+        else if(!n.variableId.startsWith('@')) n.variableId=uid();
+        else if(!this.scope) n.variableId=n.variableId.slice(1);
+      }
     }
     try {
-      const imported=!!fragment.flows?.length;
+      const imported=!!(fragment.flows?.length || fragment.variables?.length || fragment.exec?.some(e=>e.from===ENTRY));
       const host=imported ? importedFlows(this.project,fragment,group) : this.board;
       const board=append(host,group);
       if(rect) board.view=fit([...group.nodes,...group.frames],rect,inspect(board,this.catalog));
@@ -568,27 +604,59 @@ export class Editor {
     } catch(error) { this.notify(['cycle','recursiveFlow','flowLimit'].includes(error.code)?error.code:'tooLarge',{error:true}); }
   }
   move(ids, dx, dy, group) {
+    if(ids.includes(ENTRY)) return this.moveSelection(dx,dy,group,new Set(ids));
     this.change(applyNodes(this.board, n => ids.includes(n.id) ? { ...n, x: n.x + dx, y: n.y + dy } : n), true, group);
   }
   tidy(rect) {
     const board = tidyBoard(this.board,this.graph,this.catalog);
-    this.change({ ...board, view: fit([...board.nodes,...board.frames||[]], rect, this.graph) });
+    const content=[...board.nodes,...board.frames||[]];
+    if(board.entry && content.length) {
+      const area=bounds(content,this.graph);
+      const first=board.nodes.find(n=>n.id===board.exec?.find(e=>e.from===ENTRY)?.to);
+      board.entry=mainStart(area.x-246,first?.y ?? area.y);
+      content.push(board.entry);
+    }
+    this.change({ ...board, view: fit(content, rect, this.graph) });
   }
-  template(rect) {
-    const text = createNode('text', 'source', { x: 0, y: 0 }, this.catalog);
-    const image = createNode('image', 'generate', { x: WIDTH + 86, y: 0 }, this.catalog);
-    const video = createNode('video', 'generate', { x: 2 * (WIDTH + 86), y: 0 }, this.catalog);
-    const start = preferredModel(this.catalog, 'image', m => m.canGenerate && m.inputs.text);
-    const finish = modelForLink(this.catalog, 'video', image);
-    if (!start || !finish) return this.notify('noTemplate', { error: true });
-    Object.assign(image, modelPatch(start), { presetId: '' });
-    Object.assign(video, modelPatch(finish), { presetId: '' });
-    const nodes = [text, image, video];
-    this.change({ ...emptyBoard(), flows:this.project.flows, nodes, edges: [
-      { id: uid(), from: text.id, to: image.id, kind: 'text' },
-      { id: uid(), from: image.id, to: video.id, kind: 'image' }
-    ], view: fit(nodes, rect) });
-    this.select([text.id]);
+  templateSelection() {
+    const doc=portableSelection(this);
+    if(!doc.nodes.length) throw Object.assign(new Error('selectNodes'),{code:'selectNodes'});
+    // Preserve the position of an included entry. A selected segment with
+    // just one incoming arrow can also run independently when reused.
+    if(!doc.exec.some(e=>e.from===ENTRY)) {
+      const ids=new Set(doc.nodes.map(n=>n.id));
+      const incoming=this.graph.exec.filter(e=>!ids.has(e.from) && ids.has(e.to));
+      if(incoming.length===1) doc.exec.push(controlLink(uid(),ENTRY,incoming[0].to));
+    }
+    const first=doc.nodes.find(n=>doc.exec.some(e=>e.from===ENTRY && e.to===n.id));
+    const area=bounds([...doc.nodes,...doc.frames],inspect(doc,this.catalog));
+    doc.entry=mainStart(area.x-246,first?.y ?? area.y);
+    return readBoard(doc);
+  }
+  insertTemplate(archive,title,rect) {
+    if(this.locked) return false;
+    const blank=!this.scope && !this.hasContent;
+    const old=!blank && bounds(this.objects,this.graph);
+    const area=bounds([...archive.nodes,...archive.frames],inspect(archive,this.catalog));
+    const isolated=this.scope || !blank && archive.exec.some(e=>e.from===ENTRY);
+    const group=duplicateFragment(archive,isolated || !old?0:old.x+old.width+130-area.x,
+      isolated || !old?0:old.y-area.y,true);
+    if(isolated) {
+      const {project,id}=templateFlow(this.project,archive,group,title,rect,this.catalog);
+      if(this.changeProject(project,id)) {
+        this.notify('templateInFlow');
+        return true;
+      }
+      return false;
+    }
+    const host=importedFlows(this.project,archive,group);
+    const board=append(host,group);
+    if(blank) board.entry={...archive.entry};
+    board.view=fit([...(blank?[board.entry]:[]),...group.nodes,...group.frames],rect,inspect(board,this.catalog));
+    if(!this.changeProject(board,'')) return false;
+    if(group.frames.length===1) this.selectFrame(group.frames[0].id);
+    else this.select(group.nodes.map(n=>n.id));
+    return true;
   }
   async upload(file, position, pin, replace) {
     if (this.locked || !file) return;
@@ -620,90 +688,169 @@ export class Editor {
     const board = applyNodes(this.board, n => n.id === id ? { ...n, results, dirty: false } : n);
     this.change(dirtyFrom(board, this.graph.outgoing.get(id).filter(e=>!this.graph.inactive.has(e.id)).map(e => e.to)));
   }
-  check(ids) {
-    try { return planRun(this.board, this.catalog, ids); }
+  check(ids) { return this.prepare(ids)?.order || []; }
+  prepare(ids) {
+    try { return prepareRun(this.board,this.catalog,ids,this.live); }
     catch (error) {
       const id=this.owner(error.node);
       this.select(id?[id]:[]);
-      this.set({ error: { id, code: error.code } });
-      this.notify(error.code, { error: true });
-      return [];
+      const code=error.code || 'badGraph';
+      this.set({error:{id,code}});
+      this.notify(code,{error:true});
     }
   }
   rememberJob() {
-    const { id, job } = this.task;
-    this.ticket.set({ id, job, revision:this.revision, ...(this.scope && {scope:this.scope}) });
+    const task=this.task;
+    const jobs=[...task.jobs].map(([job,{id,slot,rank}])=>{
+      // A later iteration can finish before this one. Preserve its place
+      // across reloads without storing the output itself in sessionStorage.
+      if(slot) {
+        const newer=new Set();
+        for(const item of task.histories.get(id)) {
+          if(item===slot || newer.size===12) break;
+          if(item.value && !task.jobs.has(item.job)) newer.add(item.value.asset??item.value.text);
+        }
+        rank=newer.size;
+      }
+      return {id,job,...(rank && {rank})};
+    });
+    this.ticket.set(jobs.length ? {jobs,revision:this.revision,...(this.scope && {scope:this.scope})}:null);
   }
   resume() {
-    const ticket = this.ticket.get();
-    if (!ticket || this.locked) return false;
+    const ticket=this.ticket.get();
+    if(!ticket || this.locked) return false;
     if(ticket.scope && ticket.scope!==this.scope && ticket.revision===this.revision) this.switchTab(ticket.scope);
-    if (ticket.revision !== this.revision || !executes(this.getNode(ticket.id)) || specFor(this.getNode(ticket.id))?.run==='local' || this.saved !== this.project) {
+    const jobs=ticket.jobs || [ticket];
+    if(ticket.revision!==this.revision || (ticket.scope || '')!==this.scope || this.saved!==this.project ||
+        jobs.some(({id})=>!executes(this.getNode(id)) || specFor(this.getNode(id))?.run==='local')) {
       this.ticket.set(null);
-      this.notify('jobChanged', { error:true });
+      this.notify('jobChanged',{error:true});
       return true;
     }
-    void this.run([ticket.id],ticket);
+    void this.run(jobs.map(item=>item.id),jobs);
     return true;
   }
-  async run(ids, ticket) {
-    if (this.locked || !ticket && this.resume()) return;
-    const order = ticket ? [ticket.id] : this.check(ids);
-    if (!order.length) return;
-    const task = { cancel: false, controller: new AbortController() };
-    this.task = task;
-    this.set({ error: null, progress: { order, step: 0 } });
+  async persistRun(pending=false) {
+    if(this.saved===this.project) return;
+    await this.save();
+    // A sibling can commit another result while the previous flush resolves.
+    if(this.saved!==this.project && this.state.saving==='saved') await this.save();
+    if(this.saved!==this.project) throw Object.assign(new Error(this.state.saving),{code:this.state.saving,pending});
+  }
+  async perform(step,index) {
+    const {id}=step, task=this.task;
+    const runtime=index.runtime || index;
+    const node=runtime.nodes.get(id);
+    const local=specFor(node)?.run==='local';
+    // Multiple iterations of a generator can be in flight at once. Keep
+    // history in invocation order even if the final request finishes first.
+    if(!task.histories.has(id)) task.histories.set(id,node.results.map(value=>({value})));
+    const history=task.histories.get(id);
+    const job=local?null:step.job || uid(),slot={job};
+    history.splice(step.rank || 0,0,slot);
+    if(job) {
+      task.jobs.set(job,{id,slot});
+      this.rememberJob();
+    }
     try {
-      for (const [step, id] of order.entries()) {
-        if (task.cancel) break;
-        this.set({ progress: { order, step } });
-        // Persist the exact inputs before starting a potentially billable job.
-        if (!ticket && this.saved !== this.project) {
-          await this.save();
-          if (this.saved !== this.project) throw Object.assign(new Error(this.state.saving), { code:this.state.saving });
-          if (task.cancel) break;
-        }
-        const node = this.getNode(id);
-        task.id = id;
-        if(!ticket && step>0) planRun(this.board,this.catalog,[id]);
-        let result;
-        if(specFor(node)?.run==='local') result=await runLocal({graph:this.runtime,api:this.api},node,task.controller.signal);
-        else {
-          task.job = ticket?.job ?? uid();
-          this.rememberJob();
-          result = await waitForResult(this.api, task, ticket ? undefined : requestFor(node, this.graph));
-          task.job = null;
-        }
-        const results = [result, ...node.results.filter(r => (r.asset??r.text)!==(result.asset??result.text))].slice(0,12);
-        const board=recordResult(this.board,this.graph.plan,id,results);
-        this.past.push(this.checkpoint());
-        if (this.past.length > 80) this.past.shift();
-        this.future.length = 0;
-        this.group = undefined;
-        const marked=dirtyFrom(board,this.runtime.outgoing.get(id).filter(e=>!this.runtime.inactive.has(e.id)).map(e=>e.to));
-        const updated=accommodate(this.board,marked,this.graph,this.catalog);
-        this.set({board:replaceSheet(this.project,this.scope,updated)});
-        await this.save();
-        if (this.saved !== this.project) throw Object.assign(new Error(this.state.saving), { code:this.state.saving, pending:true });
-        this.ticket.set(null);
+      const result=local ? await runLocal({graph:runtime,api:this.api},node,task.controller.signal)
+        : await waitForResult(this.api,{job,get cancel(){return task.cancel;}},step.job?undefined:requestFor(node,index));
+      slot.value=result;
+      const results=[],seen=new Set();
+      for(const {value} of history) {
+        if(!value || seen.has(value.asset??value.text)) continue;
+        results.push(value);
+        seen.add(value.asset??value.text);
+        if(results.length===12) break;
       }
-      this.notify(task.cancel ? 'cancelled' : ticket ? 'recovered' : order.every(id=>specFor(this.getNode(id))?.run==='local') ? 'processed' : 'complete');
-    } catch (error) {
-      if (!error.pending) this.ticket.set(null);
-      const code = task.cancel ? 'cancelled' : error.uncertain ? 'uncertain' : error.code || 'requestFailed';
-      const id = this.owner(order[this.state.progress.step]);
-      this.set({ error: { id, code, http: error.http } });
-      this.notify(code, { error: true });
+      // Merge into the latest sheet. A faster sibling may already have saved
+      // its output into this same subworkflow's cache.
+      const board=recordResult(this.board,index.plan,id,results);
+      this.past.push(this.checkpoint());
+      if(this.past.length>80) this.past.shift();
+      this.future.length=0;
+      this.group=undefined;
+      const marked=results[0]!==result?board:dirtyFrom(board,runtime.outgoing.get(id).filter(e=>!runtime.inactive.has(e.id)).map(e=>e.to));
+      const updated=accommodate(this.board,marked,this.graph,this.catalog);
+      this.set({board:replaceSheet(this.project,this.scope,updated)});
+      await this.persistRun(true);
+    } catch(error) {
+      if(error.pending) task.pending.add(job);
+      throw error;
     } finally {
-      this.task = null;
-      this.set({ progress: null });
+      if(job && !task.pending.has(job)) {
+        task.jobs.delete(job);
+        this.rememberJob();
+      }
+    }
+  }
+  async run(ids,recover) {
+    if(this.locked || !recover && this.resume()) return;
+    const run=recover ? {order:ids,steps:[{type:'parallel',branches:recover.map(({id,job,rank})=>[{type:'task',id,job,rank}])}]} : this.prepare(ids);
+    if(!run?.steps.length) return;
+    const {order}=run;
+    if(run.program) this.sessions.set(this.scope,freshRun());
+    const task={cancel:false,controller:new AbortController(),jobs:new Map(),pending:new Set(),histories:new Map()};
+    if(recover) for(const {job,id,rank} of recover) task.jobs.set(job,{id,rank});
+    this.task=task;
+    const active=new Map(),remaining=new Map(),waiting=new Set();
+    for(const id of order) remaining.set(id,(remaining.get(id)||0)+1);
+    const dequeue=id=>{
+      if(remaining.get(id)===1) remaining.delete(id);
+      else remaining.set(id,remaining.get(id)-1);
+    };
+    let complete=0,total=order.length;
+    const update=()=>this.set({progress:{complete,total,active:new Set(active.keys()),waiting:new Set(waiting),
+      queued:new Set(remaining.keys()),stopping:task.cancel}});
+    update();
+    try {
+      // Save the exact inputs once, before any concurrent request can start.
+      if(!recover && order.some(id=>executes(this.getNode(id)))) await this.persistRun();
+      await playRun(run,{
+        live:this.live,catalog:this.catalog,
+        inspect:state=>inspect(this.board,this.catalog,state),
+        publish:state=>this.sessions.set(this.scope,state),
+        stopped:()=>task.cancel || task.failed,
+        failed:()=>{task.failed=true;},
+        waiting:(id,pending)=>{
+          if(pending) waiting.add(id);
+          else waiting.delete(id);
+          update();
+        },
+        skipped:ids=>{
+          for(const id of ids) dequeue(id);
+          total-=ids.length;
+          update();
+        },
+        progress:(id,started)=>{
+          if(started) active.set(id,(active.get(id)||0)+1);
+          else {
+            if(active.get(id)===1) active.delete(id);
+            else active.set(id,active.get(id)-1);
+            dequeue(id);
+            complete++;
+          }
+          update();
+        },
+        task:(step,index)=>this.perform(step,index)
+      });
+      this.notify(task.cancel?'cancelled':recover?'recovered':order.every(id=>!executes(this.getNode(id)) ||
+        specFor(this.getNode(id))?.run==='local')?'processed':'complete');
+    } catch(error) {
+      const code=task.cancel?'cancelled':error.uncertain?'uncertain':error.code || 'requestFailed';
+      const id=this.owner(error.node || ids[0]);
+      this.set({error:{id,code,http:error.http}});
+      this.notify(code,{error:true});
+    } finally {
+      this.task=null;
+      this.set({progress:null});
     }
   }
   stop() {
-    if (!this.task) return;
-    this.task.cancel = true;
+    if(!this.task) return;
+    this.task.cancel=true;
     this.task.controller.abort();
-    if (this.task.job) this.api.cancel(this.task.job).catch(() => {});
-    this.set({ progress: { ...this.state.progress, stopping: true } });
+    for(const job of this.task.jobs.keys()) this.api.cancel(job).catch(()=>{});
+    this.set({progress:{...this.state.progress,stopping:true}});
   }
 }

@@ -1,7 +1,8 @@
-import { emptyBoard, uid, makeCall, readBoard, KINDS, MAX_PROMPT, SCALARS } from '../lib/graph.js';
+import { inspect, emptyBoard, uid, makeCall, readBoard, KINDS, MAX_PROMPT, SCALARS } from '../lib/graph.js';
 import { enumPatch, sameBinding, textOutput } from '../lib/fields.js';
 import { executes } from '../lib/tools.js';
-import { isVariable, nameCopies, nameKey, reference } from '../lib/variables.js';
+import { freeName, isAccess, nameKey } from '../lib/variables.js';
+import { controlLink, ENTRY, isControl, ordered } from '../lib/control.js';
 import { boundary, endpoint, flowError, flowMap, isCall, MAX_FLOWS, MAX_PORTS, ports,
   replaceSheet, returnOf, sheet, sourceNode, startOf } from '../lib/flows.js';
 import { bounds, fit } from './layout.js';
@@ -25,12 +26,14 @@ export function createFlow(editor,title,rect,t,fold=false) {
   if(project.flows?.length>=MAX_FLOWS) flowError('flowLimit');
   const start=terminal('start',0,0), end=terminal('return',514,0);
   const flow={...emptyBoard(),id:uid(),title:freshName(project.flows||[],title),nodes:[start,end]};
+  delete flow.entry;
   let next=project,call;
   if(!fold) {
     start.ports.push(makePort('text',t('input')));
     end.ports.push(makePort('text',t('output')));
   } else {
     const ids=editor.selectionIds();
+    ids.delete(ENTRY);
     for(const n of board.nodes) if(boundary(n)) ids.delete(n.id);
     const group=board.nodes.filter(n=>ids.has(n.id));
     if(!group.length) flowError('selectNodes');
@@ -63,53 +66,66 @@ export function createFlow(editor,title,rect,t,fold=false) {
       else inside.push({id:uid(),from,...(out && {out}),to:end.id,kind:origin.kind,port:port.id});
       return port;
     };
-    // Keep the identity of definitions that are read outside the selection.
-    const bridges=new Map();
+    // Calls into a nested sheet retain references to main declarations. A
+    // nested local is private, so copy it only with all its access nodes.
+    const locals=new Set();
     for(const n of group) {
       if(executes(n) && n.results?.length) call.cache.push({key:n.id,kind:n.kind,dirty:!!n.dirty,results:n.results});
       if(isCall(n)) for(const c of n.cache) call.cache.push({...c,key:n.id+'/'+c.key});
-      if(!isVariable(n)) continue;
-      const external=index.outgoing.get(n.id).some(e=>reference(e) && !ids.has(e.to)) ||
-        !editor.scope && project.flows?.some(f=>f.nodes.some(r=>r.globalId===n.id));
-      if(external) {
-        const port=expose(end,outputs,n.id);
-        const bridge={...n,x:call.x+358,y:call.y+bridges.size*200,conditional:false};
-        bridges.set(n.id,bridge);
-        outer.push(bridge);
-        outside.push({id:uid(),from:call.id,out:port.id,to:bridge.id,port:'a',kind:n.kind});
-      }
+      if(!isAccess(n)) continue;
+      if(!editor.scope) moved.set(n.id,{...n,variableId:'@'+n.variableId});
+      else if(!n.variableId.startsWith('@')) locals.add(n.variableId);
     }
+    if(outer.some(n=>locals.has(n.variableId))) flowError('splitLocal');
+    flow.variables=(board.variables || []).filter(v=>locals.has(v.id));
+    const exec=[];
+    const entered=[],left=[];
+    for(const e of board.exec || []) {
+      const from=ids.has(e.from),to=ids.has(e.to);
+      if(from && to) flow.exec.push(e);
+      else if(!from && !to) exec.push(e);
+      else if(to) entered.push(e);
+      else left.push(e);
+    }
+    if(entered.length>1 || left.length>1) flowError('splitSelection');
+    let first=entered[0]?.to || left[0]?.from;
+    if(first) {
+      while(flow.exec.some(e=>e.to===first)) first=flow.exec.find(e=>e.to===first).from;
+      let last=first;
+      while(flow.exec.some(e=>e.from===last && !e.out)) last=flow.exec.find(e=>e.from===last && !e.out).to;
+      if(left.length && (left[0].out || last!==left[0].from)) flowError('splitSelection');
+      flow.exec.push(controlLink(uid(),start.id,first),controlLink(uid(),last,end.id));
+    }
+    if(entered.length) exec.push({...entered[0],to:call.id});
+    if(left.length) exec.push({...left[0],from:call.id});
     for(const e of board.edges) {
-      const from=ids.has(e.from), to=ids.has(e.to);
-      if(from && to) {inside.push(e);continue;}
-      if(!from && !to || from && bridges.has(e.from)) {outside.push(e);continue;}
-      if(from) {
+      const from=ids.has(e.from),to=ids.has(e.to);
+      if(from && to) inside.push(e);
+      else if(!from && !to) outside.push(e);
+      else if(from) {
         const port=expose(end,outputs,e.from,e.out);
         outside.push({...e,from:call.id,out:port.id});
-      } else if(reference(e) && !editor.scope) {
-        moved.set(e.to,{...moved.get(e.to),globalId:e.from});
       } else {
         const port=expose(start,inputs,e.from,e.out);
-        if(reference(e)) {
-          // Nested functions take a parent's local variable as an argument.
-          const original=editor.getNode(e.from);
-          const alias={...original,id:uid(),conditional:false,x:start.x+292,y:start.y+inside.length*32,
-            title:freshName([...moved.values()].filter(isVariable),original.title)};
-          moved.set(alias.id,alias);
-          inside.push({id:uid(),from:start.id,out:port.id,to:alias.id,kind:e.kind,port:'a'},{...e,from:alias.id});
-        } else inside.push({...e,from:start.id,out:port.id});
+        inside.push({...e,from:start.id,out:port.id});
       }
     }
-    // An isolated chain still exposes its final values.
+    // A branch may be skipped, and a loop can run zero times. Inventing a
+    // mandatory Return for either arm would force an otherwise dormant task.
+    const optional=new Set(flow.exec.filter(e=>e.out && moved.get(e.from)?.role!=='sequence').map(e=>e.to));
+    for(const id of optional) {
+      for(const e of flow.exec) if(e.from===id) optional.add(e.to);
+      for(const e of index.outgoing.get(id) || []) if(ids.has(e.to)) optional.add(e.to);
+    }
     if(!end.ports.length) for(const n of group) {
-      if(index.outgoing.get(n.id).length) continue;
+      if(index.outgoing.get(n.id).length || isControl(n) || optional.has(n.id)) continue;
       if(isCall(n)) for(const p of ports(n,'out',index.flows)) expose(end,outputs,n.id,p.id);
       else expose(end,outputs,n.id);
     }
     flow.nodes=[start,...moved.values(),end];
     flow.edges=inside;
     flow.frames=board.frames.filter(f=>ids.has(f.id));
-    const replacement={...board,nodes:[...outer,call],edges:outside,frames:board.frames.filter(f=>!ids.has(f.id))};
+    const replacement={...board,nodes:[...outer,call],edges:outside,exec,frames:board.frames.filter(f=>!ids.has(f.id))};
     next=replaceSheet(project,editor.scope,replacement);
   }
   next={...next,flows:[...(next.flows || []),flow]};
@@ -159,67 +175,106 @@ export function changeInterface(project,id,title,inputs,outputs) {
   return {project:readBoard(next),removed};
 }
 
-// Export only the chosen fragments, referenced functions and values required
-// by hidden variable links. Never serialize the private editor sheet handle.
-export function portableSelection(editor) {
-  const project=editor.project,scope=editor.scope;
-  const ids=editor.selectionIds();
-  const graph=editor.board;
-  if(scope && graph.nodes.some(n=>boundary(n) && ids.has(n.id))) {
-    const call=makeCall(scope,{x:110,y:70});
-    return packageSelection(project,{nodes:[call],edges:[],frames:[]});
+// When Start is already in use, keep the existing workflow intact. Open a
+// runnable copy with its own Start and convert private declarations to locals.
+export function templateFlow(project,archive,group,title,rect,catalog) {
+  const host=importedFlows(project,archive,group);
+  const rootVariables=project.variables || [];
+  const required=new Set();
+  for(const flow of host.flows.slice(project.flows?.length || 0)) for(const n of flow.nodes)
+    if(n.variableId?.startsWith('@')) required.add(n.variableId.slice(1));
+  const locals=host.variables.slice(rootVariables.length).filter(v=>!required.has(v.id));
+  const nodes=group.nodes.map(n=>required.has(n.variableId)?{...n,variableId:'@'+n.variableId}:n);
+  const area=bounds([...archive.nodes,...archive.frames],inspect(archive,catalog));
+  const first=archive.exec.find(e=>e.from===ENTRY);
+  const target=first && nodes[archive.nodes.findIndex(n=>n.id===first.to)];
+  const start=terminal('start',area.x-340,target?.y ?? area.y);
+  const end=terminal('return',area.x+area.width+96,area.y+area.height-104);
+  const exec=group.exec.filter(e=>e.from!==ENTRY);
+  if(target) {
+    exec.push(controlLink(uid(),start.id,target.id));
+    let last=target.id;
+    const next=new Map(exec.filter(e=>!e.out).map(e=>[e.from,e.to]));
+    while(next.has(last)) last=next.get(last);
+    exec.push(controlLink(uid(),last,end.id));
   }
-  const fragment=editor.selection('export') || {nodes:[],edges:[],frames:[]};
-  const visible=fragment.nodes.filter(n=>!boundary(n));
-  const keep=new Set(visible.map(n=>n.id));
-  const edges=fragment.edges.filter(e=>keep.has(e.from) && keep.has(e.to));
-  const nodes=visible.map(n=>{
-    if(!n.globalId) return n;
-    const {globalId,...reader}=n;
-    if(project.nodes.some(v=>v.id===globalId)) edges.push({id:uid(),from:globalId,to:n.id,kind:n.kind,port:'variable'});
-    return reader;
-  });
-  return packageSelection(project,{nodes,edges,frames:fragment.frames});
-}
-function packageSelection(project,fragment) {
-  const nodes=new Map(fragment.nodes.map(n=>[n.id,n]));
-  const edges=new Map(fragment.edges.map(e=>[e.id,e]));
-  const byId=new Map(project.nodes.map(n=>[n.id,n]));
-  const flows=flowMap(project),required=new Map();
-  const dependencies=new Set(fragment.edges.filter(reference).map(e=>e.from));
-  const visitCalls=list=>{
-    for(const n of list) if(isCall(n) && !required.has(n.flowId)) {
-      const flow=flows.get(n.flowId);
-      required.set(flow.id,flow);
-      for(const n of flow.nodes) if(n.globalId) dependencies.add(n.globalId);
-      visitCalls(flow.nodes);
-    }
-  };
-  visitCalls(fragment.nodes);
-  for(const id of dependencies) {
-    const node=byId.get(id);
-    if(!node) continue;
-    nodes.set(id,node);
-    visitCalls([node]);
-    for(const edge of project.edges) if(edge.to===id) {
-      edges.set(edge.id,edge);
-      dependencies.add(edge.from);
-    }
-  }
-  // Local and global names may coincide. A standalone export shares one namespace.
-  return readBoard(nameCopies([],{...emptyBoard(),frames:fragment.frames,nodes:[...nodes.values()],edges:[...edges.values()],flows:[...required.values()]}));
+  const flow={...emptyBoard(),id:uid(),title:freshName(host.flows,title),variables:locals,
+    nodes:[start,...nodes,end],edges:group.edges,frames:group.frames,exec};
+  delete flow.entry;
+  const doc=readBoard({...host,variables:host.variables.filter(v=>!locals.includes(v)),flows:[...host.flows,flow]});
+  const local=sheet(doc,flow.id);
+  local.view=fit([...local.nodes,...local.frames],rect,inspect(local,catalog));
+  return {project:replaceSheet(doc,flow.id,local),id:flow.id};
 }
 
-// A pasted project is independent even if imported twice into the same tab.
-export function importedFlows(project,archive,group) {
-  const ids=new Map(archive.flows.map(flow=>[flow.id,uid()]));
-  const globals=new Map(archive.nodes.map((n,i)=>[n.id,group.nodes[i].id]));
-  const flows=[...(project.flows||[])];
-  const remap=n=>isCall(n)?{...n,flowId:ids.get(n.flowId),cache:[]}:
-    n.globalId?{...n,globalId:globals.get(n.globalId) || uid()}:n;
-  group.nodes=group.nodes.map(remap);
-  for(const flow of archive.flows) {
-    flows.push({...flow,id:ids.get(flow.id),title:freshName(flows,flow.title),nodes:flow.nodes.map(remap)});
+// A portable selection includes the declarations and subworkflows it uses.
+// Values computed during execution never enter the file.
+export function portableSelection(editor) {
+  const project=editor.project,scope=editor.scope;
+  const ids=editor.selectionIds(),current=editor.board;
+  const whole=scope && current.nodes.some(n=>boundary(n) && ids.has(n.id));
+  const fragment=whole?{nodes:[makeCall(scope,{x:110,y:70})],edges:[],frames:[],exec:[]}:
+    editor.selection('export') || {nodes:[],edges:[],frames:[],exec:[]};
+  const required=new Map(),globals=new Set(),variables=[],locals=new Map();
+  const flows=flowMap(project);
+  const visit=nodes=>{
+    for(const n of nodes) {
+      if(n.variableId?.startsWith('@')) globals.add(n.variableId.slice(1));
+      if(isCall(n) && !required.has(n.flowId)) {
+        const f=flows.get(n.flowId);
+        required.set(n.flowId,f);
+        visit(f.nodes);
+      }
+    }
+  };
+  visit(fragment.nodes);
+  for(const n of fragment.nodes) if(isAccess(n) && !scope) globals.add(n.variableId);
+  for(const v of project.variables || []) if(globals.has(v.id)) variables.push(v);
+  if(scope) for(const v of current.variables || []) if(fragment.nodes.some(n=>n.variableId===v.id)) {
+    const copy={...v,id:uid(),title:freeName(variables,v.title)};
+    variables.push(copy);locals.set(v.id,copy);
   }
-  return {...project,flows};
+  const nodes=fragment.nodes.map(n=>{
+    if(!isAccess(n) || !scope) return n;
+    if(n.variableId.startsWith('@')) return {...n,variableId:n.variableId.slice(1)};
+    const def=locals.get(n.variableId);
+    return {...n,variableId:def?.id || uid(),title:def?.title || n.title};
+  });
+  const exec=[...fragment.exec];
+  if(whole && ordered(current).length) exec.push(controlLink(uid(),ENTRY,nodes[0].id));
+  else {
+    const start=startOf(current)?.id;
+    const edge=current.exec?.find(e=>e.from===start);
+    if(edge && ids.has(edge.to)) exec.push(controlLink(uid(),ENTRY,edge.to));
+  }
+  return readBoard({...emptyBoard(),...fragment,nodes,exec,variables,flows:[...required.values()]});
+}
+
+// An imported file gets independent declaration and function IDs. Ordinary
+// clipboard copies intentionally keep referencing the same declaration.
+export function importedFlows(project,archive,group) {
+  const ids=new Map((archive.flows || []).map(flow=>[flow.id,uid()]));
+  const variables=[...project.variables || []],globals=new Map();
+  for(const v of archive.variables || []) {
+    const id=uid();
+    globals.set(v.id,id);
+    variables.push({...v,id,title:freeName(variables,v.title)});
+  }
+  const flows=[...(project.flows||[])];
+  const remap=(n,local=false)=>{
+    if(isCall(n)) return {...n,flowId:ids.get(n.flowId),cache:[]};
+    if(!isAccess(n) || local && !n.variableId.startsWith('@')) return n;
+    const key=globals.get(n.variableId.replace(/^@/,'')) || uid();
+    return {...n,variableId:local?'@'+key:key};
+  };
+  group.nodes=group.nodes.map(n=>remap(n));
+  for(const flow of archive.flows || []) {
+    flows.push({...flow,id:ids.get(flow.id),title:freshName(flows,flow.title),nodes:flow.nodes.map(n=>remap(n,true))});
+  }
+  const start=archive.exec?.find(e=>e.from===ENTRY);
+  if(start && !project.exec.some(e=>e.from===ENTRY)) {
+    const dest=group.nodes[archive.nodes.findIndex(n=>n.id===start.to)];
+    if(dest) group.exec.push(controlLink(uid(),ENTRY,dest.id));
+  }
+  return {...project,variables,flows};
 }

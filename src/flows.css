@@ -88,6 +88,7 @@
 .mi-root .mi-flow-settings .mi-detail { margin-top:8px }
 .mi-root .mi-port-list { margin:15px 0; padding:6px 10px 9px; background:var(--inside); border-radius:11px; border:1px solid var(--line) }
 .mi-root .mi-port-list-head { padding:0; height:29px }
+.mi-root .mi-port-rows { max-height:clamp(80px,calc((100dvh - 372px)/2),248px); overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin; padding-right:3px; margin-right:-3px }
 .mi-root .mi-port-list-head .mi-btn { padding:0 6px; height:24px; font-size:11.5px }
 .mi-root .mi-port-setting { margin-top:6px; border-left:3px solid var(--type); padding-left:8px }
 .mi-root .mi-port-data { display:grid; grid-template-columns:minmax(0,1.1fr) minmax(0,.86fr) minmax(0,1fr) 23px 23px 23px; align-items:center; gap:5px }
@@ -103,3 +104,62 @@
 .mi-root .mi-dialog .mi-problem { font-size:12px; padding-top:7px }
 
 .mi-root .mi-stage.mi-linking ~ .mi-library { pointer-events:none; opacity:.12 }
+
+/* White execution arrows and round typed data pins share the same geometry. */
+.mi-root .mi-control .mi-head { height:40px; gap:6px }
+.mi-root .mi-control .mi-head strong { margin-right:auto }
+.mi-root .mi-control .mi-head small { display:none }
+.mi-root .mi-control .mi-head .mi-square { flex:none; width:22px; height:25px; padding:0 }
+.mi-root .mi-control .mi-chip { width:22px; height:22px }
+.mi-root .mi-control .mi-content { gap:5px; padding-inline:15px }
+.mi-root .mi-control .mi-tool-line { width:61%; gap:6px }
+.mi-root .mi-control .mi-tool-line>span { width:45% }
+.mi-root .mi-control .mi-tool-line input:not([type=checkbox]) { padding:3px 6px; font-variant-numeric:tabular-nums }
+.mi-root .mi-control.is-broken { border-color:var(--danger) }
+.mi-root .mi-control-label {
+  position:absolute; right:16px; top:0; transform:translateY(-50%); font-size:12px; line-height:28px;
+  text-align:right; max-width:31%; white-space:nowrap; text-overflow:ellipsis; overflow:hidden;
+}
+.mi-root .mi-control .mi-index { color:var(--type); font-weight:500 }
+.mi-root .mi-control .mi-completed,.mi-root .mi-control[data-role=sequence] .mi-control-label { left:15px; max-width:none }
+.mi-root .mi-control .mi-completed { line-height:35px; border-top:1px solid var(--line); font-weight:500 }
+.mi-root .mi-control[data-role=sequence] [data-arm^="exec:"] {
+  display:flex; align-items:center; gap:10px; font-variant-numeric:tabular-nums
+}
+.mi-root .mi-control[data-role=sequence] [data-arm^="exec:"]::before {
+  content:""; flex:1; border-top:1px dashed var(--edge)
+}
+.mi-root [data-kind=exec] { --type:var(--ink) }
+.mi-root .mi-exec-pin {
+  display:grid; place-items:center; position:absolute; z-index:2; top:19px; width:24px; height:24px;
+  transform:translateY(-50%); color:var(--type); border-radius:7px; cursor:crosshair; padding:0;
+}
+.mi-root .mi-exec-in { left:-13px }
+.mi-root .mi-exec-out { right:-13px }
+.mi-root .mi-exec-pin svg { fill:var(--card); overflow:visible; pointer-events:none }
+.mi-root .mi-exec-pin.is-connected svg { fill:currentColor }
+.mi-root .mi-exec-pin:is(:hover,:focus-visible,.is-target) { color:var(--primary); background:var(--press) }
+.mi-root .mi-node:has(>.mi-exec-in)>.mi-head { padding-left:15px }
+.mi-root .mi-node:has(>.mi-exec-out)>.mi-head { padding-right:15px }
+.mi-root .mi-entry .mi-head { height:100%; border:0; border-radius:inherit; padding-left:11px }
+.mi-root .mi-entry .mi-head>.mi-btn { color:var(--type) }
+.mi-root .mi-entry .mi-head>.mi-btn:not(:disabled):hover { background:var(--press) }
+.mi-root .mi-add-main>.mi-create-variable { flex:none; margin:0 0 4px; background:color-mix(in srgb,var(--type,var(--primary)) 8%,transparent) }
+.mi-root .mi-menu-access { width:218px }
+.mi-root .mi-library-item:focus-within { background:var(--surface) }
+.mi-root .mi-media-input { color:var(--muted); font-size:12px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; text-align:right }
+.mi-root .mi-variable-settings { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; font-size:13px }
+.mi-root .mi-variable-settings>label { display:flex; flex-direction:column; gap:6px; font-size:12px; color:var(--muted) }
+.mi-root .mi-variable-settings .mi-default-toggle { cursor:pointer; flex-direction:row; align-items:center; gap:8px; color:var(--ink) }
+.mi-root .mi-variable-settings .mi-default-toggle input { appearance:auto; padding:0; width:15px; height:15px; accent-color:var(--type) }
+.mi-root .mi-variable-settings textarea { resize:vertical; min-height:72px; max-height:35vh }
+.mi-root .mi-variable-settings .mi-field-line { display:flex; min-height:34px; align-items:center }
+.mi-root .mi-variable-settings .mi-field-line :is(input,select) { height:36px; width:100%; padding:6px 9px }
+.mi-root .mi-variable-settings :is(select,input):disabled { opacity:.65 }
+.mi-root .mi-variable-settings p { margin:0 }
+.mi-root .mi-variable-settings footer { margin-top:4px }
+.mi-root .mi-variable-settings footer .mi-btn:has(.mi-icon):first-child:not(.mi-primary) { margin-right:auto; color:var(--danger) }
+.mi-root .mi-asset-default { display:flex; align-items:center; flex-wrap:wrap; gap:7px }
+.mi-root .mi-asset-default .mi-btn { color:var(--type); background:var(--surface) }
+.mi-root .mi-asset-default span { flex:1; overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.mi-root .mi-asset-default input[hidden] { display:none }

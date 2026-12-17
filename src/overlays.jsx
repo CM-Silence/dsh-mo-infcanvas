@@ -1,15 +1,18 @@
 import React from 'react';
 import { findModel, fixed, generating, MAX_PROMPT, MEDIA, modelPatch, presetOf, KINDS, TYPES } from '../lib/graph.js';
 import { boundary, flowNode, isCall } from '../lib/flows.js';
-import { isReader, isVariable, nameKey, variableRole } from '../lib/variables.js';
+import { ENTRY, EXEC } from '../lib/control.js';
+import { VariableSettings } from './variable-settings.jsx';
+import { visibleArea, viewport } from './viewport.js';
+import { isAccess, canRead, variableRole } from '../lib/variables.js';
 import { FlowSettings } from './flow-library.jsx';
-import { nodeGroups } from './node-menu.js';
+import { accessLabel, nodeGroups, variableShortcut } from './node-menu.js';
 import { specFor } from '../lib/tools.js';
 import { AddMenu } from './add-menu.jsx';
-import { RecipeList } from './examples.jsx';
+import { RecipeList, TemplateForm } from './examples.jsx';
 import { FrameForm } from './frame.jsx';
 import { downloadText, Wipe } from './tool-card.jsx';
-import { fieldPatch, fieldValue, portOf, toolValue, resolvedFields, textAt, wireAt } from '../lib/fields.js';
+import { enumEntries, fieldPatch, fieldValue, portOf, toolValue, resolvedFields, textAt, wireAt } from '../lib/fields.js';
 import { Field, fieldLabel, labelOf, Player } from './cards.jsx';
 import { Button, Icon } from './icons.jsx';
 
@@ -28,6 +31,8 @@ export function Menu(props) {
 function OtherMenu({ ui, menu }) {
   const { editor, t } = ui;
   const { kind, id, pin } = menu;
+  const variable=kind==='access'?editor.variable(id):null;
+  const shortcut=kind==='pin'?variableShortcut(editor,pin):null;
   const node = editor.getNode(id);
   const [query, setQuery] = React.useState('');
   const ref = React.useRef(null);
@@ -42,14 +47,23 @@ function OtherMenu({ ui, menu }) {
   }, [provider, query]);
   const [position, setPosition] = React.useState({ left: menu.x, top: menu.y });
   React.useLayoutEffect(() => {
-    const box = ref.current.getBoundingClientRect();
-    const parent = ref.current.parentElement.getBoundingClientRect();
-    // Reserve room for the second level before it opens. Its search field
-    // stays at the same coordinates when entering a provider or filtering.
-    const height = kind === 'models' ? Math.min(366, parent.height - 12) : box.height;
-    setPosition({ left: Math.max(6, Math.min(menu.x, parent.width - box.width - 6)),
-      top: Math.max(6, Math.min(menu.y, parent.height - height - 6)) });
-  }, [menu.x, menu.y, kind]);
+    const el=ref.current,root=el.parentElement,page=viewport(root);
+    const update=()=>{
+      const {width,height,left,top}=visibleArea(root);
+      const box=el.getBoundingClientRect();
+      // Reserve space for model results, so the search field stays put.
+      const h=kind==='models'?Math.min(366,height-12):box.height;
+      setPosition({left:Math.max(left+6,Math.min(menu.x,left+width-box.width-6)),
+        top:Math.max(top+6,Math.min(menu.y,top+height-h-6)),maxWidth:Math.max(1,width-12),maxHeight:Math.max(1,kind==='models'?h:height-12)});
+    };
+    update();
+    if(kind==='access' || kind==='addVariable') el.querySelector('button:enabled')?.focus({preventScroll:true});
+    const observer=new ResizeObserver(update);
+    observer.observe(page);
+    page.addEventListener('scroll',update);
+    window.addEventListener('resize',update);
+    return ()=>{observer.disconnect();page.removeEventListener('scroll',update);window.removeEventListener('resize',update);};
+  }, [menu]);
   const action = fn => () => { ui.closeMenu(); fn(); };
   const match = text => text.toLowerCase().includes(query.trim().toLowerCase());
   const item = (icon, key, fn, hint, disabled, danger) => <MenuRow key={key} icon={icon} label={t(key)} hint={hint}
@@ -82,9 +96,14 @@ function OtherMenu({ ui, menu }) {
       if (e.key === 'Enter') (items[index] || items[0]).click();
       else items[((index < 0 && e.key === 'ArrowUp' ? 0 : index) + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length].focus();
     }}>
-    {kind==='addVariable' && Object.entries(variableRole).map(([kind,role])=>
-      <MenuRow key={role} kind={kind} icon="variable" label={t(role)} disabled={locked}
-        onClick={action(()=>{if(id==='global' && editor.scope) ui.openFlow('');ui.create(kind,role);})}/>)}
+    {kind==='addVariable' && Object.entries(variableRole).map(([type,role])=>
+      <MenuRow key={role} kind={type} icon="variable" label={t(role)}
+        disabled={locked || type==='enum' && !enumEntries(editor.catalog).length}
+        onClick={action(()=>ui.declare(type,null,null,id==='global'))}/>)}
+    {variable && [false,true].map(write=>
+      <MenuRow key={String(write)} kind={variable.kind} icon={write?'edit':'readVariable'}
+        label={accessLabel({write,name:variable.title},t)} disabled={locked}
+        onClick={action(()=>ui.access(id,write,menu.at,pin))}/>)}
     {kind === 'models' && <label className="mi-search"><Icon name="search" size={15}/><input autoFocus type="search"
       placeholder={t('searchModels')} value={query} onChange={e => setQuery(e.target.value)}/></label>}
     {kind === 'models' && node && <>
@@ -120,25 +139,29 @@ function OtherMenu({ ui, menu }) {
       {item('fit','focus',()=>ui.fit(true),'F')}
       <hr/>{item('copy','copy',()=>editor.copy(),'Ctrl C')}
       {item('copy','duplicate',ui.duplicate,'Ctrl D',locked)}
+      {item('save','saveSelection',ui.saveSelection,null,locked || !ui.canSaveSelection())}
       {item('download','exportSelection',()=>ui.exportBoard(true))}
       <hr/>{item('trash','removeFrame',()=>editor.remove(),'Del',locked,true)}
     </>}
     {kind==='node' && boundary(node) && <>
-      {item('options','flowSettings',()=>ui.rename(id),'F2',locked)}
+      {id!==ENTRY && item('options','flowSettings',()=>ui.rename(id),'F2',locked)}
+      {node.role==='start' && item('play','runStart',()=>ui.run(editor.targets(),true),null,locked || !editor.targets().length)}
       {item('fit','focus',()=>ui.fit(true),'F')}
     </>}
     {kind === 'node' && node && !boundary(node) && <>
       {isCall(node) && item('subflow','openFlow',()=>ui.openFlow(node.flowId),null,locked)}
-      {isVariable(node) && item('readVariable','readVariable',()=>ui.readVariable(id),null,locked)}
-      {isReader(node) && item('variable','locateVariable',()=>ui.locate(node.globalId?'@'+node.globalId:editor.variableOf(node).id),
-        null,locked || !editor.variableOf(node))}
+      {isAccess(node) && item('variable','locateVariable',()=>ui.locate(node.variableId),'F2',locked || !editor.variableOf(node))}
+      {isAccess(node) && !editor.variableOf(node) && editor.variables.filter(v=>canRead(v.node,node)).map(v=>
+        <MenuRow key={v.key} kind={node.kind} icon="variable" label={v.node.title} disabled={locked}
+          onClick={action(()=>editor.bindReader(node.id,v.key))}/>)}
       {item('subflow','foldFlow',ui.fold,'Ctrl G',locked)}
       {item('frame','addFrame',()=>ui.comment(),'C',locked)}
+      {item('save','saveSelection',ui.saveSelection,null,locked || !ui.canSaveSelection())}
       {item('download','exportSelection',()=>ui.exportBoard(true))}
       {specFor(node)?.media && item('options','order',()=>ui.dialog('order',id),null,locked)}
       {generators.length > 0 && item('play', 'runSelected', () => ui.run(generators), 'Ctrl ↵', locked)}
       {generating(node) && item('options', 'settings', () => ui.dialog('settings', id), null, locked)}
-      {item('edit',flowNode(node)?'flowSettings':'rename',()=>ui.rename(id),'F2',locked)}
+      {!isAccess(node) && item('edit',flowNode(node)?'flowSettings':'rename',()=>ui.rename(id),'F2',locked)}
       {item('fit', 'focus', () => ui.fit(true), 'F')}
       <hr/>{item('copy', 'copy', () => editor.copy(), 'Ctrl C')}
       {item('copy', 'duplicate', ui.duplicate, 'Ctrl D', locked)}
@@ -146,12 +169,13 @@ function OtherMenu({ ui, menu }) {
       <hr/>{item('trash', 'delete', () => editor.remove(), 'Del', locked, true)}
     </>}
     {kind === 'pin' && <>
-      {pin.side==='out' && isVariable(node) && item('readVariable','readVariable',()=>ui.readVariable(node.id),null,locked)}
-      {variableRole[pin.kind] && !specFor(node)?.auto && !(pin.side==='out' && isVariable(node)) &&
-        item('variable','promoteVariable',()=>ui.promote(pin),null,locked)}
-      {pin.side==='in' && nodeGroups(editor,pin).find(g=>g.key==='variables')?.rows.filter(r=>r.variable).map(row=>
-        <MenuRow key={row.variable} kind={row.kind} icon="readVariable" label={t(row.global?'variables':'readVariable')+' · '+row.name}
-          disabled={locked} onClick={action(()=>ui.readVariable(row.variable,null,pin))}/>)}
+      {shortcut && <MenuRow kind={pin.kind} icon="variable" label={t('newTypedVariable').replace('{type}',t(shortcut))}
+        disabled={locked} onClick={action(()=>ui.declare(pin.kind,pin,null,true))}/>}
+      {shortcut && editor.scope && <MenuRow kind={pin.kind} icon="variable" label={t('newTypedLocalVariable').replace('{type}',t(pin.kind))}
+        disabled={locked} onClick={action(()=>ui.declare(pin.kind,pin,null,false))}/>}
+      {pin.kind!==EXEC && nodeGroups(editor,pin).find(g=>g.key==='variables')?.rows.map(row=>
+        <MenuRow key={row.variable} kind={row.kind} icon={row.icon} label={accessLabel(row,t)}
+          disabled={locked} onClick={action(()=>ui.access(row.variable,row.write,null,pin))}/>)}
       {generating(node) && item('options', 'settings', () => ui.dialog('settings', id), null, locked)}
       {editor.edgesFor(pin).length>0 && item('cut','unlink',() => editor.unlink(pin),'Alt + '+t('click'),locked,true)}
     </>}
@@ -161,6 +185,7 @@ function OtherMenu({ ui, menu }) {
     </>}
     {kind === 'more' && <>
       {item('grid','examples',()=>ui.dialog('examples'),null,locked)}
+      {ui.canSaveSelection() && item('save','saveSelection',ui.saveSelection,null,locked)}
       {item('refresh', 'models', () => editor.refresh(true), null, locked)}
       {item('save', 'save', () => editor.save(), 'Ctrl S')}
       {item('download','export',ui.exportBoard)}
@@ -172,7 +197,7 @@ function OtherMenu({ ui, menu }) {
       {item('grid', ui.grid ? 'hideGrid' : 'showGrid', ui.toggleGrid, 'G')}
       {item('help', 'shortcuts', () => ui.dialog('shortcuts'), '?')}
       {item('document', 'termsRead', () => ui.dialog('termsTitle'))}
-      <hr/>{item('trash','clear',() => ui.dialog('clear'),null,locked || !editor.objects.length,true)}
+      <hr/>{item('trash','clear',() => ui.dialog('clear'),null,locked || !editor.hasContent,true)}
     </>}
   </div>;
 }
@@ -306,7 +331,10 @@ function Refine({ ui, node, close }) {
 function Help({ t }) {
   return <>
     <div className="mi-legend">{KINDS.map(k => <span key={k} data-kind={k}><i/>{t(k)}</span>)}</div>
-    <p>{t('linkHint')}</p><p className="mi-problem">{t('redHint')}</p>
+    <p>{t('linkHint')}</p>
+    <p className="mi-detail">{t('execHint')}</p>
+    <p className="mi-detail">{t('newVarHint')}</p>
+    <p className="mi-problem">{t('redHint')}</p>
     <p className="mi-detail">{t('categoryHint')}</p>
     <p className="mi-detail mi-use-hint"><Icon name="warning" size={15}/>{t('useHint')}</p>
     <div className="mi-shortcuts">{[
@@ -373,10 +401,12 @@ export function Dialog({ ui, modal, close }) {
       <header><strong>{t(kind === 'ai' ? 'aiTitle' : kind)}</strong>
         <Button icon="close" label={t('close')} onClick={close}/></header>
       {kind==='flowSettings' && <FlowSettings ui={ui} id={id} close={close}/>}
+      {(kind==='variableSettings' || kind==='addVariable') && <VariableSettings ui={ui} id={id} close={close}/>}
       {kind === 'shortcuts' && <Help t={t}/>}
       {kind === 'ai' && <Refine ui={ui} node={node} close={close}/>}
       {kind === 'negative' && <NegativeEditor ui={ui} node={node} field={modal.field} close={close}/>}
       {kind === 'openPrompt' && <PromptEditor ui={ui} node={node} close={close}/>}
+      {kind==='saveTemplate' && <TemplateForm ui={ui} modal={modal} close={close}/>}
       {kind==='examples' && <RecipeList ui={ui} close={close}/>}
       {kind==='editFrame' && <FrameForm ui={ui} id={id} close={close} group={modal.group}/>}
       {kind==='compare' && <Wipe ui={ui} node={node}/>}
@@ -384,8 +414,6 @@ export function Dialog({ ui, modal, close }) {
       {['editText','textResult'].includes(kind) && <TextDialog ui={ui} node={node} field={modal.field} close={close}/>}
       {kind === 'settings' && <Settings ui={ui} node={node} close={close}/>}
       {kind === 'rename' && <form onSubmit={e => { e.preventDefault(); if(editor.patch(id,{title:name.trim()})) close(); }}>
-        {isVariable(node) && (!name.trim() || editor.board.nodes.some(n=>isVariable(n) && n.id!==id && nameKey(n.title)===nameKey(name))) &&
-          <p className="mi-problem" role="alert">{t('duplicateVariable')}</p>}
         <input value={name} maxLength={120} aria-label={t('rename')} placeholder={labelOf(node, t)} onChange={e => setName(e.target.value)}/>
         <footer><Button type="submit" className="mi-primary" label={t('apply')}>{t('apply')}</Button></footer>
       </form>}
@@ -408,10 +436,11 @@ export function Dialog({ ui, modal, close }) {
       {confirm && <>
         <p>{t(modal.message)}</p>
         {modal.rows && <ol className="mi-batch-preview">{modal.rows.map((s,i)=><li key={i}>{s.slice(0,160)}</li>)}</ol>}
-        {items && <ol>{items.map(i=>{
+        {items && <ol>{[...new Set(items)].map(i=>{
+          const count=items.filter(item=>item===i).length;
           const node=editor.getNode(i),call=editor.getNode(editor.owner(i));
           const flow=isCall(call) && editor.graph.flows.get(call.flowId);
-          return <li key={i}>{flow && flow.title+' · '}{labelOf(node,t)} · {node.model || t('defaultAI')}</li>;
+          return <li key={i}>{flow && flow.title+' · '}{labelOf(node,t)} · {node.model || t('defaultAI')}{count>1 && ' × '+count}</li>;
         })}</ol>}
         <footer><Button label={t('cancel')} onClick={close}>{t('cancel')}</Button>
           <Button className="mi-primary" label={t(kind)} onClick={() => { close(); confirm(); }}>{t(kind)}{items && ' · ' + items.length}</Button>

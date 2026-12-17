@@ -1,6 +1,6 @@
 import { clamp, generating, MAX_ZOOM, MIN_ZOOM, output, sockets } from '../lib/graph.js';
 import { flowNode, ports } from '../lib/flows.js';
-import { reference } from '../lib/variables.js';
+import { arms, ENTRY, EXEC, execPort } from '../lib/control.js';
 import { specFor, wired } from '../lib/tools.js';
 import { combining, parameter, partKey, portOf } from '../lib/fields.js';
 
@@ -9,7 +9,9 @@ export const COMPACT_WIDTH = 52;
 export const COMPACT_HEIGHT = 28;
 export function widthOf(node) {
   const spec=specFor(node);
+  if(node.id===ENTRY) return 164;
   if(node.width!==undefined) return node.width;
+  if(spec?.control) return node.role==='forLoop'?296:node.role==='sequence'?226:244;
   if(spec?.auto) return COMPACT_WIDTH;
   if(spec?.symbol) return spec.group==='logic' ? 196 : 224;
   if(flowNode(node)) return node.role==='call'?268:244;
@@ -30,6 +32,16 @@ export function layoutOf(node,index) {
 }
 function toolLayout(node,spec,index) {
   const pins=new Map();
+  if(spec.control) {
+    const top=48,fields=spec.inputs.filter(wired),outputs=arms(node);
+    const row=node.role==='sequence'?30:36;
+    const at=i=>top+15+i*row;
+    fields.forEach((field,i)=>pins.set(field.key,at(i)));
+    const arrows=new Map(outputs.map((key,i)=>[key,at(i)]));
+    const complete=at(Math.max(outputs.length,fields.length))+3;
+    arrows.set(EXEC,complete);
+    return {pins,top,fields,arrows,out:at(1),height:complete+20};
+  }
   if(spec.symbol) {
     const top=43, row=34;
     spec.inputs.forEach((f,i)=>pins.set(f.key,top+14+i*row));
@@ -64,6 +76,7 @@ function measure(node, index) {
     for(const p of inputs) {pins.set(p.id,y+15);y+=36;}
     if(inputs.length && outputs.length) y+=6;
     for(const p of outputs) {outs.set(p.id,y+15);y+=36;}
+    if(node.id===ENTRY) return {pins,outs,inputs,outputs,height:42};
     if(!inputs.length && !outputs.length) y+=36;
     return {pins,outs,inputs,outputs,height:y+7+(index?.issues.has(node.id)?36:0)};
   }
@@ -148,9 +161,19 @@ export function fit(nodes, rect, index) {
 }
 export function arrange(board, index) {
   const { nodes } = index;
-  // Hidden references must not pull a distant reader next to its definition.
-  const visible=links=>new Map([...links].map(([id,edges])=>[id,edges.filter(e=>!reference(e))]));
-  const incoming=visible(index.incoming), outgoing=visible(index.outgoing);
+  const copy=links=>new Map([...links].map(([id,edges])=>[id,[...edges]]));
+  const incoming=copy(index.incoming), outgoing=copy(index.outgoing);
+  const included=new Set(board.nodes.map(n=>n.id));
+  for(const edge of board.exec || []) {
+    if(!included.has(edge.from) || !included.has(edge.to)) continue;
+    // Contradictory execution order is reported by the run check. Keep the
+    // layout acyclic while the user is still wiring the two graphs.
+    const seen=new Set([edge.to]);
+    for(const id of seen) for(const e of outgoing.get(id)) seen.add(e.to);
+    if(seen.has(edge.from)) continue;
+    incoming.get(edge.to).push(edge);
+    outgoing.get(edge.from).push(edge);
+  }
   const depth = new Map(), placed = new Map();
   function level(id) {
     if (!depth.has(id)) depth.set(id, Math.max(-1, ...incoming.get(id).map(e => level(e.from))) + 1);
@@ -211,6 +234,8 @@ export function arrange(board, index) {
 }
 export function socketPoint(node, side, port, index) {
   const layout=layoutOf(node,index);
+  if(execPort(port)) return {x:node.x+(side==='out'?widthOf(node):0),
+    y:node.y+(side==='out'?layout.arrows?.get(port) ?? 20:20)};
   const y=(side==='out' ? layout.outs?.get(port) ?? layout.out : layout.pins.get(port)) ?? PIN_Y;
   return { x: node.x + (side === 'out' ? widthOf(node) : 0), y: node.y + y };
 }

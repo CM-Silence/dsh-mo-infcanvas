@@ -1,23 +1,7 @@
 import React from 'react';
 import { Icon } from './icons.jsx';
-import { nodeGroups, placeMenu, searchRows } from './node-menu.js';
-
-// DSH may wrap the view with display:contents. Its zero-size slot isn't
-// the viewport. Only the conversation's scroll container clips the board.
-function viewport(root) {
-  const page = root.closest('[data-mi-view],.mi-page') || root.parentElement;
-  return page?.clientWidth && page.clientHeight ? page : root;
-}
-function visibleArea(root) {
-  const box = root.getBoundingClientRect();
-  const page = viewport(root);
-  const clip = page.getBoundingClientRect();
-  const left = Math.max(box.left, clip.left, 0);
-  const top = Math.max(box.top, clip.top, 0);
-  return {left:left-box.left, top:top-box.top,
-    width:Math.min(box.right, clip.left+page.clientWidth, window.innerWidth)-left,
-    height:Math.min(box.bottom, clip.top+page.clientHeight, window.innerHeight)-top};
-}
+import { accessLabel, nodeGroups, placeMenu, searchRows, variableShortcut } from './node-menu.js';
+import { viewport, visibleArea } from './viewport.js';
 
 export function AddMenu({ui,menu}) {
   const {editor,t} = ui;
@@ -27,6 +11,7 @@ export function AddMenu({ui,menu}) {
   const child = React.useRef(null);
   const timer = React.useRef();
   const focus = React.useRef(null);
+  const openedAt = React.useRef(0);
   const [query,setQuery] = React.useState('');
   const [active,setActive] = React.useState(null);
   const [layout,setLayout] = React.useState({width:240});
@@ -36,12 +21,19 @@ export function AddMenu({ui,menu}) {
   const commands = [];
   const actions = [];
   const command = (key,icon,run,hint,alias,available=false) => ({key,icon,run,hint,alias,disabled:!available && editor.locked});
+  const shortcut=variableShortcut(editor,pin);
+  const create=shortcut && {...command(shortcut,'variable',()=>pin ? ui.declare(pin.kind,pin,at,true) : ui.dialog('addVariable')),
+    shortcut:true,kind:pin?.kind,alias:t('addVariable')};
+  const shortcuts=create?[create]:[];
+  if(create && pin && editor.scope) shortcuts.push({...create,local:true,alias:t('newTypedLocalVariable').replace('{type}',t(pin.kind)),
+    run:()=>ui.declare(pin.kind,pin,at,false)});
   if (!pin) {
     commands.push(command('examples','grid',()=>ui.dialog('examples'),null,'templates'),
       command('addFrame','frame',()=>ui.comment(at),'C','frame comment'),
       command('upload','upload',()=>ui.pickFile({position:at})));
+    if(ui.canSaveSelection()) commands.push(command('saveSelection','save',ui.saveSelection));
     if (editor.clipboard) commands.push(command('paste','copy',()=>editor.paste(at),'Ctrl V'));
-    if (editor.objects.length) {
+    if (editor.hasContent) {
       actions.push(command('fit','fit',ui.fit,'Home',null,true),
         command('arrange','arrange',ui.arrange), command('selectAll','select',ui.selectAll,'Ctrl A',null,true));
     }
@@ -96,6 +88,9 @@ export function AddMenu({ui,menu}) {
       child.current.querySelector('button:enabled')?.focus();
       return;
     }
+    // An automatic scroll to the clicked item can fire its scroll event
+    // after the submenu opens. Only close on subsequent movement.
+    openedAt.current = list.current.scrollTop;
     focus.current = keyboard ? 'first' : null;
     setActive(key);
   }
@@ -122,7 +117,7 @@ export function AddMenu({ui,menu}) {
       open(category,true);
     } else if (['ArrowDown','ArrowUp','Enter','Home','End'].includes(key)) {
       if (input && (key === 'Home' || key === 'End')) return;
-      const rows = [...(sub ? child : list).current.querySelectorAll('button:enabled')];
+      const rows = [...(sub ? child.current : list.current.parentElement).querySelectorAll('button:enabled:not(.mi-add-back)')];
       const index = rows.indexOf(e.target);
       if (key === 'Enter') {
         if (e.target.matches('.mi-add-back')) back();
@@ -138,15 +133,17 @@ export function AddMenu({ui,menu}) {
     e.stopPropagation();
   }
   function item(row) {
-    const label = row.variable ? t(row.global?'variables':'readVariable')+' · '+row.name : t(row.key);
+    const label = row.local ? row.alias : row.variable ? accessLabel(row,t) : row.flow ? t('callFlow')+' · '+row.name :
+      row.shortcut && pin ? t('newTypedVariable').replace('{type}',t(row.key)) : t(row.key);
     const disabled = row.run ? row.disabled : editor.locked;
-    return <button key={row.variable||row.key} type="button" className="mi-menu-row" role="menuitem" title={label}
+    return <button key={row.local?'local':row.flow || (row.variable?row.role+row.variable:row.key)} type="button" className={'mi-menu-row'+(row.shortcut?' mi-create-variable':'')} role="menuitem" title={label}
       data-kind={row.kind} data-node-role={row.role} disabled={disabled}
       onPointerEnter={e=>child.current?.contains(e.currentTarget) ? stopHover() : hover(e,null)}
       onClick={()=>{
         ui.closeMenu();
         if (row.run) row.run();
-        else if(row.variable) ui.readVariable(row.variable,at,pin);
+        else if(row.variable) ui.access(row.variable,row.write,at,pin);
+        else if(row.flow) ui.callFlow(row.flow,at,pin);
         else ui.create(row.kind,row.role,at,pin);
       }}>
       {row.symbol ? <i className="mi-op-symbol" aria-hidden="true">{row.symbol}</i> : <Icon name={row.icon} size={16}/>}
@@ -163,7 +160,7 @@ export function AddMenu({ui,menu}) {
       <Icon name={flip?'left':'right'} size={14}/>
     </button>;
   }
-  const matches = searching && searchRows([...groups.flatMap(g=>g.rows),...commands,...actions],query,t);
+  const matches = searching && searchRows([...shortcuts,...groups.flatMap(g=>g.rows),...commands,...actions],query,t);
   return <div ref={ref} className="mi-menu mi-menu-add" style={position} onKeyDown={keyDown}
     onContextMenu={e=>e.preventDefault()} onPointerLeave={stopHover}>
     <div className="mi-popover mi-add-main" style={{maxHeight:panelHeight}}>
@@ -171,18 +168,19 @@ export function AddMenu({ui,menu}) {
         <input autoFocus type="search" aria-label={t('search')} placeholder={t('search')} value={query}
           onChange={e=>{open(null);setQuery(e.target.value);}}/>
       </label>
+      {!inline && !searching && shortcuts.map(item)}
       {inline && <button type="button" className="mi-menu-row mi-add-back" title={t('backToCategories')}
         aria-label={t('backToCategories')} onClick={back}>
         <Icon name="left" size={15}/><span>{t(active)}</span>
       </button>}
       <div ref={list} className="mi-add-list" role="menu" aria-label={t(inline?active:'add')}
-        onScroll={()=>{if (group && !compact) open(null);}}>
+        onScroll={e=>{if (group && !compact && e.currentTarget.scrollTop!==openedAt.current) open(null);}}>
         {searching ? matches.map(item) : inline ? group.rows.map(item) : <>
           {groups.map(category)}
           {!!commands.length && <><hr/>{commands.map(item)}</>}
           {!!actions.length && category(categories.at(-1))}
         </>}
-        {!(searching ? matches.length : groups.length) && <small>{t('nothing')}</small>}
+        {!(searching ? matches.length : create || groups.length) && <small>{t('nothing')}</small>}
       </div>
     </div>
     {group && !compact && <div key={active} ref={child} className="mi-popover mi-add-sub" role="menu"

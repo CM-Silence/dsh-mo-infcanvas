@@ -1,4 +1,4 @@
-// Store only the correlation IDs in this browser tab. Prompts, paths and
+// Store job IDs, revision and relative result order in this tab. Prompts, paths and
 // credentials never go into Web Storage. A reload can only poll, never submit.
 export function jobTicket(session) {
   const key = 'mo-infcanvas:job:' + session;
@@ -8,8 +8,11 @@ export function jobTicket(session) {
       if (memory) return memory;
       try {
         const item = JSON.parse(sessionStorage.getItem(key));
-        if (item && typeof item.id === 'string' && typeof item.job === 'string' &&
-          Number.isSafeInteger(item.revision)) return item;
+        const jobs=item?.jobs ?? [item];
+        if (Number.isSafeInteger(item?.revision) && Array.isArray(jobs) && jobs.length && jobs.length<=12 &&
+          jobs.every(j=>typeof j?.id==='string' && typeof j.job==='string' &&
+            (j.rank===undefined || Number.isInteger(j.rank) && j.rank>=0 && j.rank<=12)) &&
+          new Set(jobs.map(j=>j.job)).size===jobs.length) return item;
       } catch { /* Private sessions may block storage. */ }
     },
     set(item) {

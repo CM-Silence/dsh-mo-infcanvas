@@ -1,13 +1,33 @@
 import React from 'react';
 import { bindEnum, MAX_PROMPT, output } from '../lib/graph.js';
-import { activeInput, multiple, specFor } from '../lib/tools.js';
+import { activeInput, MAX_ARMS, multiple, specFor } from '../lib/tools.js';
 import { sameBinding, toolValue, wireAt } from '../lib/fields.js';
+import { displayValue } from '../lib/variables.js';
 import { mediaInputs } from './media.js';
 import { Button, Icon } from './icons.jsx';
 import { OPERANDS } from '../lib/operators.js';
+import { armKey, EXEC } from '../lib/control.js';
 import { Checkbox } from './checkbox.jsx';
 
 const optionLabel=(v,t)=>['cover','contain','stretch'].includes(v)?t(v):v.toUpperCase();
+
+export function ArmButtons({ui,node}) {
+  const {editor,t}=ui;
+  const count=Number(node.params.count);
+  const used=editor.graph.exec.some(e=>e.from===node.id && e.out===armKey(count-1));
+  return <>
+    {count>2 && <Button className="mi-remove-arm" icon="minus" label={t(used?'execOccupied':'removeArm')} size={14}
+      disabled={editor.locked || used} onClick={()=>editor.changeArms(node.id,-1)}/>}
+    <Button className="mi-add-arm" icon="add" label={t('addArm')} size={15} disabled={editor.locked || count>=MAX_ARMS}
+      onClick={()=>editor.changeArms(node.id,1)}/>
+  </>;
+}
+
+export function arrowName(port,t) {
+  if(port===EXEC) return t('onCompleted');
+  const key=port.slice(5);
+  return key==='body'?t('loopBody'):key==='true' || key==='false'?t(key):t('arm')+' '+(Number(key)+1);
+}
 
 export function OperandButtons({ui,node,spec}) {
   if(!spec.variadic) return null;
@@ -30,8 +50,8 @@ function EnumTarget({ui,node,entry}) {
   const param=field=>field.key===undefined?t(field.port==='imageMode'?'mode':field.port):
     (language==='zh' && field.labelZh) || field.label || field.key;
   const label=({model,field})=>[model.providerName || model.providerId,model.name || model.model,param(field)].join(' / ');
-  const linked=editor.graph.outgoing.get(node.id).length ||
-    !editor.scope && editor.project.flows?.some(f=>f.nodes.some(n=>n.globalId===node.id)) || editor.graph.incoming.get(node.id).some(e=>e.kind==='enum');
+  const linked=specFor(node)?.variable || editor.graph.outgoing.get(node.id).length ||
+    editor.graph.incoming.get(node.id).some(e=>e.kind==='enum');
   const name=entry ? label(entry) : node.binding ? [node.binding.providerId,node.binding.model,node.binding.port].join(' / ') : t('missingEnum');
   const picker=!linked && <select aria-label={t('enumTarget')} value={entries.indexOf(entry)}
       disabled={editor.locked || !entries.length} onChange={e=>{
@@ -48,14 +68,15 @@ const examples={list:'listExample',table:'tableExample',pickJson:'jsonExample',w
 function ToolField({ui,node,data,field,entry}) {
   const {editor,t}=ui;
   const {key,label,height,multiline,min,max,step,choices}=field;
-  const linked=!!wireAt(editor.graph,node.id,key);
+  const edge=wireAt(editor.graph,node.id,key),linked=!!edge;
+  const empty=linked ? editor.graph.invalid.get(edge.id)==='undefinedValue'?t('undefinedValue'):'' : t('defaults');
   const inactive=!activeInput(node,key,data.values.condition);
   const disabled=editor.locked || linked;
-  const invalid=data.invalid.includes(key);
+  const invalid=data.invalid.includes(key) && !(linked && editor.graph.pending.has(edge.from));
   const value=data.values[key];
   const set=v=>editor.patch(node.id,{params:{...node.params,[key]:v}},node.id+':'+key);
   const name=field.letter?t(label)+' '+field.letter:t(label);
-  const props={'aria-label':name,'data-param':key,disabled,value,onChange:e=>set(e.target.value)};
+  const props={'aria-label':name,'data-param':key,disabled,value,...((linked && !value && editor.graph.pending.has(edge.from)) && {placeholder:'…'}),onChange:e=>set(e.target.value)};
   if(multiline) return <div className="mi-tool-area" style={{height}}>
     <div><span>{t(label)}</span>{linked && <Icon name="link" size={12}/>}
       <Button icon="expand" size={13} label={t('editText')} onClick={()=>ui.dialog('editText',node.id,{field:key})}/></div>
@@ -63,14 +84,17 @@ function ToolField({ui,node,data,field,entry}) {
       placeholder={linked?t('linked'):node.role==='writeText' && key==='text' ? t('input') : examples[node.role]?t(examples[node.role]):t('write')}/>
   </div>;
   function input() {
+    if(field.resource) {
+      return <output className="mi-media-input">{!edge?t('variableInput'):empty || t(field.kind)}</output>;
+    }
     if(field.kind==='boolean') return <Checkbox t={t} param={key} label={name} value={value} disabled={disabled}
-      compact={!!field.letter} linked={linked} onChange={v=>set(String(v))}/>;
+      compact={!!field.letter} linked={linked} empty={empty} onChange={v=>set(String(v))}/>;
     if(field.kind==='enum') {
       const target=entry?.field;
       if(target?.custom && !target.choices?.length) return <input {...props} maxLength={24} placeholder="1024x1024"/>;
       const list=target?.choices || [];
       return <select {...props} disabled={disabled || !list.length}>
-        {!list.some(x=>String(x)===value) && <option value={value} disabled>{value || t('defaults')}</option>}
+        {!list.some(x=>String(x)===value) && <option value={value} disabled>{value || empty}</option>}
         {list.map(x=><option key={String(x)} value={String(x)}>
           {target.port==='imageMode'?t(x):String(target.labels?.[x] ?? x)}
         </option>)}
@@ -137,13 +161,26 @@ export function ToolCard({ui,node,layout,Preview}) {
   const spec=specFor(node);
   const issue=state.error?.id===node.id ? state.error.code : graph.issues.get(node.id);
   const progress=state.progress;
-  const running=progress?.order[progress.step]===node.id;
-  const queued=progress?.order.includes(node.id);
+  const running=progress?.active.has(node.id);
+  const waiting=progress?.waiting.has(node.id);
+  const queued=!running && progress?.queued.has(node.id);
   const result=output(node);
   const pending=!spec.run && graph.pending.has(node.id);
   const hasText=node.kind==='text' && !!data.text;
   const entry=node.kind==='enum' && graph.enums.find(e=>sameBinding(e.binding,node.binding));
   const resultLabel=node.kind==='boolean' && data.text ? t(data.text) : data.text;
+  const assigned=spec.variable && editor.live?.assigned.get(node.id);
+  const connected=spec.variable && graph.plan?.programs.get(graph.plan.entry)?.includes(node.id);
+  if(spec.control) return <>
+    {layout.fields.map(field=><ToolField key={field.key} ui={ui} node={node} data={data} field={field}/>)}
+    {node.role==='forLoop' && <span className="mi-control-label mi-index" data-kind="number" style={{top:layout.out}}>
+      {t('loopIndex')}{editor.live?.indices.has(node.id)?' · '+editor.live.indices.get(node.id):''}
+    </span>}
+    {[...layout.arrows].map(([port,y])=><span key={port} data-arm={port} style={{top:y}}
+      className={'mi-control-label'+(port===EXEC?' mi-completed':'')} title={arrowName(port,t)}>
+      {arrowName(port,t)}
+    </span>)}
+  </>;
   if(spec.variable) return <>
     <div className="mi-var-mode">
       {[false,true].map(conditional=>{
@@ -157,10 +194,8 @@ export function ToolCard({ui,node,layout,Preview}) {
     {layout.fields.map(field=><ToolField key={field.key} entry={entry} ui={ui} node={node} data={data} field={field}/>)}
     {issue && <div className="mi-issue" role="status" title={t(issue)}><Icon name="warning" size={14}/><span>{t(issue)}</span></div>}
     <div className="mi-run-row mi-tool-footer">
-      <Button icon="readVariable" size={14} disabled={editor.locked || node.kind==='enum' && !entry}
-        label={t('readVariable')} onClick={()=>ui.readVariable(node.id,{x:node.x+318,y:node.y+layout.out-20})}>{t('readVariable')}</Button>
-      {pending && <Button icon="play" size={13} label={t('process')} disabled={editor.locked || !!issue} onClick={()=>ui.run([node.id])}/>}
-      <output className="mi-scalar-result" title={resultLabel} aria-label={t('output')}>{pending?'…':resultLabel || '—'}</output>
+      <span className="mi-meta" title={t('execHint')}>{t(connected?'assignValue':'detachedWrite')}</span>
+      <output className="mi-scalar-result" aria-label={t('output')}>{pending?'':assigned!==undefined?displayValue(node.kind,assigned,t):resultLabel}</output>
     </div>
   </>;
   if(spec.symbol) return <>
@@ -201,9 +236,9 @@ export function ToolCard({ui,node,layout,Preview}) {
         <span className="mi-meta" title={info}>{info}</span>}
       {multiple(node) && !pending && <Button icon="list" size={14} className="mi-expand-batch" label={t('expandRows')}
         disabled={editor.locked || !data.items?.length} onClick={()=>ui.batch(node.id)}>{t('expandRows')}</Button>}
-      {(spec.run || pending) && <Button icon={running?'stop':'play'} size={13} label={t(running?'stop':'process')}
-        className={'mi-generate'+(running?' is-running':'')} disabled={!running && (editor.locked || graph.issues.has(node.id))}
-        onClick={()=>running?editor.stop():ui.run([node.id])}>{t(running?'processing':queued?'queued':'process')}</Button>}
+      {(spec.run || pending) && <Button icon={running?'stop':waiting?'clock':'play'} size={13} label={t(running?'stop':waiting?'waitingInput':'process')}
+        className={'mi-generate'+(running?' is-running':waiting?' is-waiting':'')} disabled={!running && (editor.locked || graph.issues.has(node.id))}
+        onClick={()=>running?editor.stop():ui.run([node.id])}>{t(running?'processing':waiting?'waitingInput':queued?'queued':'process')}</Button>}
     </div>
   </>;
 }

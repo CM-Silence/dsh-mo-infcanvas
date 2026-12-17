@@ -1,14 +1,41 @@
 
-.mi-root dialog.mi-dialog-examples { width:min(578px,calc(100vw - 28px)) }
-.mi-root .mi-examples { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(208px,100%),1fr)); gap:12px }
-.mi-root .mi-examples button { border:1px solid var(--edge); border-radius:12px; background:var(--inside); padding:15px; text-align:start; display:flex; flex-direction:column; gap:8px }
-.mi-root .mi-examples button:is(:hover,:focus-visible):not(:disabled) { background:var(--surface); border-color:var(--primary) }
-.mi-root .mi-examples button span { display:flex; gap:7px; align-items:center; color:var(--light); margin-bottom:4px }
-.mi-root .mi-examples button i { display:grid; width:32px; height:32px; place-items:center; color:var(--type); border-radius:9px; background:color-mix(in srgb,var(--type) 15%,transparent) }
-.mi-root .mi-examples button strong { font-size:14px; font-weight:600 }
-.mi-root .mi-examples button small { font-size:12px; color:var(--muted); line-height:1.6 }
-.mi-root .mi-welcome .mi-btn.mi-examples-open { background:transparent; border-color:transparent; height:26px; font-size:12px; color:var(--muted) }
-.mi-root .mi-welcome .mi-btn.mi-examples-open:hover { color:var(--primary); background:var(--surface) }
+.mi-root dialog.mi-dialog-examples { width:min(826px,calc(100vw - 28px)) }
+.mi-root .mi-template-filter { display:flex; align-items:center; gap:10px; flex-wrap:wrap }
+.mi-root .mi-template-filter .mi-search { flex:1; min-width:min(210px,100%); height:34px; padding-inline:10px; color:var(--muted) }
+.mi-root .mi-template-filter .mi-search input { padding:0; height:100%; border:0; background:none; min-width:0; font-size:13px }
+.mi-root .mi-template-filter .mi-search:focus-within { border-color:var(--primary) }
+.mi-root .mi-template-filter small { font-size:11px; font-variant-numeric:tabular-nums }
+.mi-root .mi-template-filter .mi-primary { height:33px; font-size:12px; flex:none }
+.mi-root .mi-examples {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(min(232px,100%),1fr)); gap:10px; padding:2px;
+  max-height:max(164px,calc(78dvh - 145px)); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin;
+}
+.mi-root .mi-template-tile { position:relative; display:flex; min-width:0 }
+.mi-root .mi-template-tile>button {
+  flex:1; min-width:0; border:1px solid var(--edge); border-radius:12px; background:var(--inside);
+  padding:14px; text-align:start; display:flex; flex-direction:column; gap:7px;
+}
+.mi-root .mi-template-tile>button:is(:hover,:focus-visible):not(:disabled) { background:var(--surface); border-color:var(--primary) }
+.mi-root .mi-template-tile>button span { display:flex; gap:5px; align-items:center; color:var(--light); margin-bottom:4px }
+.mi-root .mi-template-tile>button i {
+  display:grid; width:29px; height:29px; place-items:center; color:var(--type,var(--primary)); border-radius:8px;
+  background:color-mix(in srgb,var(--type,var(--primary)) 13%,transparent)
+}
+.mi-root .mi-template-tile strong { font-size:13px; font-weight:600; max-width:100%; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+.mi-root .mi-template-tile small { font-size:12px; color:var(--muted); line-height:1.55; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere }
+.mi-root .mi-template-tools { display:flex; align-items:center; position:absolute; top:12px; right:9px; gap:1px }
+.mi-root .mi-template-tools .mi-square { width:26px; height:27px; color:var(--muted) }
+.mi-root .mi-template-tools .mi-template-delete:hover { color:var(--danger) }
+.mi-root .mi-template-empty { padding:24px 8px; color:var(--muted); text-align:center }
+.mi-root .mi-template-form>label { display:flex; flex-direction:column; gap:6px; font-size:12px; margin-bottom:13px; color:var(--muted) }
+.mi-root .mi-template-form textarea { resize:vertical; min-height:76px }
+.mi-root .mi-template-confirm { overflow-wrap:anywhere; font-size:14px; padding-top:8px }
+.mi-root .mi-template-strip {
+  display:flex; align-items:center; gap:8px; flex:none; padding:5px 12px; border-bottom:1px solid var(--line);
+  background:color-mix(in srgb,var(--primary) 8%,var(--card)); font-size:12px;
+}
+.mi-root .mi-template-strip strong { flex:1; white-space:nowrap; text-overflow:ellipsis; overflow:hidden }
+.mi-root .mi-template-strip .mi-btn { height:27px; font-size:12px; flex:none }
 @container (height < 335px) { .mi-root .mi-welcome .mi-art { display:none } }
 
 /* Workflow tools share the canvas theme. Keep overlays and media controls

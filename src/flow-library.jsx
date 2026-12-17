@@ -1,8 +1,8 @@
 import React from 'react';
 import { KINDS, SCALARS } from '../lib/graph.js';
 import { dependsOn, MAX_PORTS, returnOf, startOf } from '../lib/flows.js';
-import { enumEntries, enumPatch, sameBinding, textOutput } from '../lib/fields.js';
-import { nameKey } from '../lib/variables.js';
+import { enumEntries, enumPatch, sameBinding } from '../lib/fields.js';
+import { displayValue, nameKey } from '../lib/variables.js';
 import { changeInterface, freshName, makePort } from './flow-editor.js';
 import { FlowValue } from './flow-cards.jsx';
 import { Button, Icon } from './icons.jsx';
@@ -54,24 +54,24 @@ export function Library({ui}) {
   function variables(local) {
     const list=editor.variables.filter(v=>!editor.scope || local!==!!v.global);
     const label=t(local?'localVariables':'variables');
-    return <section aria-label={label}>
+    return <section aria-label={label} title={t('newVarHint')}>
       <header><Icon name="variable" size={15}/><strong>{label}</strong><small>{list.length}</small>
         <Button icon="add" label={t('addVariable')+' · '+label} disabled={locked}
           onClick={e=>ui.openMenu('addVariable',e.currentTarget,local?'local':'global')}/>
       </header>
       <div className="mi-library-list">
         {!list.length && <p>{t('emptyVariables')}</p>}
-        {list.map(({node,key,global})=>{
-          const index=global?editor.globalGraph:editor.graph;
-          const value=index.pending.has(node.id)?'…':textOutput(index,node.id);
-          const display=node.kind==='boolean' && value?t(value):value;
-          return <div className={'mi-library-item'+(!global && editor.state.selected.includes(key)?' is-active':'')}
-            key={key} data-kind={node.kind} draggable={!locked} onDragStart={e=>drag(e,'reader',key)} onDragEnd={()=>{ui.dragItem.current=null;}}>
-            <button title={node.title+' · '+t(node.kind)+' · '+display} disabled={locked} onClick={()=>ui.locate(key)}>
-              <i/><span>{node.title}</span><small>{display || '—'}</small>
+        {list.map(({node,key})=>{
+          const display=displayValue(node.kind,editor.variableValue(key),t);
+          const active=editor.state.selected.some(id=>editor.getNode(id)?.variableId===key);
+          return <div className={'mi-library-item'+(active?' is-active':'')} data-variable={key}
+            key={key} data-kind={node.kind} draggable={!locked} onDragStart={e=>drag(e,'access',key)} onDragEnd={()=>{ui.dragItem.current=null;}}>
+            <button title={[node.title,t(node.kind),display,t('variableSettings')].filter(Boolean).join(' · ')}
+              aria-label={t('variableSettings')+' · '+node.title} disabled={locked} onClick={()=>ui.dialog('variableSettings',key)}>
+              <i/><span>{node.title}</span>{display && <small>{display}</small>}
             </button>
-            <Button size={14} icon="readVariable" label={t('readVariable')+' · '+node.title} disabled={locked || node.kind==='enum' && !node.binding}
-              onClick={()=>ui.readVariable(key)}/>
+            <Button size={15} icon="more" label={t('more')+' · '+node.title} disabled={locked} aria-haspopup="menu"
+              onClick={e=>ui.openMenu('access',e.currentTarget,key)}/>
           </div>;
         })}
       </div>
@@ -108,6 +108,11 @@ function PortList({ui,rows,set,input}) {
   const {t,editor}=ui;
   const entries=React.useMemo(()=>enumEntries(editor.catalog),[editor.catalog]);
   const label=input?t('input'):t('output');
+  const list=React.useRef(null),count=React.useRef(rows.length);
+  React.useLayoutEffect(()=>{
+    if(rows.length>count.current) list.current.scrollTop=list.current.scrollHeight;
+    count.current=rows.length;
+  },[rows.length]);
   const update=(i,patch)=>set(rows.map((p,j)=>j===i?{...p,...patch}:p));
   const swap=(i,j)=>{
     const next=[...rows];
@@ -119,6 +124,7 @@ function PortList({ui,rows,set,input}) {
       <Button icon="add" size={14} label={t('addPort')+' · '+label} disabled={rows.length>=MAX_PORTS}
         onClick={()=>set([...rows,makePort('text',freshName(rows,label))])}>{t('addPort')}</Button>
     </div>
+    <div className="mi-port-rows" ref={list} role="group" aria-label={label}>
     {rows.map((p,i)=>{
       const selected=entries.findIndex(e=>sameBinding(e.binding,p.binding));
       return <div key={p.id} className="mi-port-setting" data-kind={p.kind}>
@@ -142,6 +148,7 @@ function PortList({ui,rows,set,input}) {
         </select>}
       </div>;
     })}
+    </div>
   </section>;
 }
 

@@ -1,5 +1,5 @@
 import { descendants, inspect, uid, readBoard } from '../lib/graph.js';
-import { nameCopies } from '../lib/variables.js';
+import { controlLink } from '../lib/control.js';
 import { expansionLimit, executes } from '../lib/tools.js';
 import { FRAME_MAX, FRAME_MIN, tints } from '../lib/frames.js';
 import { arrange, bounds, heightOf, widthOf } from './layout.js';
@@ -71,7 +71,8 @@ export function tidyBoard(board,index,catalog) {
   function place(id,x,y){
     const direct=board.nodes.filter(n=>owners.get(n.id)===id);
     const ids=new Set(direct.map(n=>n.id));
-    const subset={...board,nodes:direct,edges:board.edges.filter(e=>ids.has(e.from)&&ids.has(e.to))};
+    const within=e=>ids.has(e.from)&&ids.has(e.to);
+    const subset={...board,nodes:direct,edges:board.edges.filter(within),exec:board.exec?.filter(within)};
     let width=0, height=0;
     if(direct.length){
       const local=arrange(subset,inspect(subset,catalog));
@@ -100,13 +101,14 @@ export function duplicateFragment(fragment,dx,dy,reset=false) {
       ...(n.role==='call' && {cache:reset?[]:n.cache.map(c=>({...c,dirty:true}))}),
       ...(executes(n) && {dirty:true,...(reset && {results:[]})})})),
     edges:fragment.edges.map(e=>({...e,id:uid(),from:ids.get(e.from)??e.from,to:ids.get(e.to)})),
+    exec:(fragment.exec || []).filter(e=>ids.has(e.from) && ids.has(e.to))
+      .map(e=>controlLink(uid(),ids.get(e.from),ids.get(e.to),e.out)),
     frames:(fragment.frames||[]).map(f=>({...f,id:uid(),x:f.x+dx,y:f.y+dy}))
   };
 }
 
 export function append(board,fragment) {
-  fragment=nameCopies(board.nodes,fragment);
-  return readBoard({...board,nodes:[...board.nodes,...fragment.nodes],edges:[...board.edges,...fragment.edges],
+  return readBoard({...board,exec:[...board.exec||[],...fragment.exec||[]],nodes:[...board.nodes,...fragment.nodes],edges:[...board.edges,...fragment.edges],
     frames:[...(board.frames||[]),...(fragment.frames||[])]});
 }
 

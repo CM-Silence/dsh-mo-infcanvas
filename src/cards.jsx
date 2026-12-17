@@ -1,8 +1,9 @@
 import React from 'react';
 import { flowNode, portFor } from '../lib/flows.js';
+import { EXEC, execInput, execOutput, execIssue } from '../lib/control.js';
 import { FlowCard, Reader } from './flow-cards.jsx';
 import { specFor } from '../lib/tools.js';
-import { OperandButtons, ToolCard } from './tool-card.jsx';
+import { ArmButtons, arrowName, OperandButtons, ToolCard } from './tool-card.jsx';
 import { Checkbox } from './checkbox.jsx';
 import { findModel, fixed, generating, inputFor, MAX_PROMPT, output, presetOf, portKind, SCALARS, connectionIssue } from '../lib/graph.js';
 import { combining, fieldPatch, fieldValue, MAX_PARTS, parseField, partKey, textAt, textOutput, wireAt } from '../lib/fields.js';
@@ -12,8 +13,30 @@ import { COMPACT_HEIGHT, layoutOf, PIN_Y, widthOf } from './layout.js';
 export const labelOf = (node, t) => node.title || t(flowNode(node) ? node.role==='call'?'subflow':node.role :
   combining(node) || specFor(node) ? node.role : node.kind + (generating(node) ? 'Node' : 'Source'));
 export function pinData(element) {
-  const port = element?.closest?.('[data-port]');
-  if (port) return { id: port.dataset.node, side: port.dataset.port, kind: port.dataset.kind, port: port.dataset.field };
+  const port = element?.closest?.('[data-port],[data-exec]');
+  if (port) return { id: port.dataset.node, side: port.dataset.port || port.dataset.exec, kind: port.dataset.kind, port: port.dataset.field };
+}
+
+export function ControlPins({ui,node}) {
+  const {editor,t}=ui;
+  const layout=specFor(node)?.control && layoutOf(node,editor.graph);
+  function control(side,port=EXEC,top=20) {
+    const pin={id:node.id,kind:EXEC,side,port};
+    const connected=editor.edgesFor(pin).length>0;
+    const active=ui.link?.pin;
+    const related=active?.kind===EXEC && active.side!==side &&
+      !execIssue(editor.graph.nodes,editor.graph.exec,side==='in'?active.id:node.id,side==='in'?node.id:active.id,side==='in'?active.port:port);
+    const label=t('exec')+' · '+(layout && side==='out'?arrowName(port,t):t(side==='in'?'input':'output'));
+    return <button type="button" className={'mi-exec-pin mi-exec-'+side+(connected?' is-connected':'')+(related?' is-target':'')}
+      key={side+port} style={{top:top-1}} data-kind={EXEC} data-node={node.id} data-exec={side} data-field={port} aria-label={label}
+      title={label+' · '+t('execHint')} disabled={editor.locked}
+      onClick={e=>{if(e.detail===0) ui.keyboardLink(pin);}}>
+      <svg viewBox="0 0 18 18" width="17" height="17" aria-hidden="true">
+        <path d="M3 3 H9.4 L15 9 L9.4 15 H3 Z" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"/>
+      </svg>
+    </button>;
+  }
+  return <>{execInput(node) && control('in')}{layout?[...layout.arrows].map(([port,y])=>control('out',port,y)):execOutput(node) && control('out')}</>;
 }
 
 function Pin({ ui, node, kind, side, port = kind, y = PIN_Y }) {
@@ -21,18 +44,18 @@ function Pin({ ui, node, kind, side, port = kind, y = PIN_Y }) {
   const input = side === 'in' ? inputFor(node, kind, editor.catalog, port, editor.graph) : null;
   const enabled = side === 'out' || !!input;
   const active = link?.pin;
-  const related = active && active.side !== side && active.id !== node.id &&
+  const related = active && active.kind!==EXEC && active.side !== side && active.id !== node.id &&
     !connectionIssue(editor.graph,editor.catalog,side==='in'?active.id:node.id,side==='in'?node.id:active.id,
       side==='in'?kind:active.kind,side==='in'?port:active.port,true,side==='in' ? (flowNode(editor.getNode(active.id))?active.port:undefined) : (flowNode(node)?port:undefined));
   const edges = editor.edgesFor({id:node.id,side,port,kind});
   const broken = edges.some(e => editor.graph.invalid.has(e.id));
   const connected = edges.some(e => !editor.graph.invalid.has(e.id));
   const spec=specFor(node);
-  const compact = flowNode(node) || spec?.reader || spec?.variable || spec?.auto || spec?.symbol || spec?.conditional || side === 'in' && SCALARS.includes(kind);
+  const compact = flowNode(node) || spec?.control || spec?.reader || spec?.variable || spec?.auto || spec?.symbol || spec?.conditional || side === 'in' && SCALARS.includes(kind);
   const field = spec?.inputs.find(f=>f.key===port);
   const option=editor.graph.fields.get(node.id)?.find(f=>f.port===port);
   const slot=portFor(node,side,port,editor.graph.flows);
-  const type = slot ? slot.name+' · '+t(kind) : side==='out' || spec?.auto ? t(kind) : field ? t(field.label)+(field.letter?' '+field.letter:'') : option ? fieldLabel(option,ui) : compact ?
+  const type = node.role==='forLoop' && side==='out' ? t('loopIndex')+' · '+t(kind) : slot ? slot.name+' · '+t(kind) : side==='out' || spec?.auto ? t(kind) : field ? t(field.label)+(field.letter?' '+field.letter:'') : option ? fieldLabel(option,ui) : compact ?
     port==='text' ? t('prompt') : port.replace(/^(part|option):/,'') : t(kind);
   const hint = !enabled ? t(port === 'text' && fixed(presetOf(editor.catalog,node)) ? 'fixedPreset' : 'unsupported') : input
     ? compact ? t(kind) : [!input.local && t('urlOnly'), (input.exact ? t('required') : t('limit')) + ' ' + input.max].filter(Boolean).join(' · ')
@@ -116,7 +139,7 @@ export function fieldLabel({ port, key, unsupported, labelZh, label }, { t, lang
 
 // Sizes use a plain, unfiltered select. Even in custom mode its arrow opens
 // the complete list, including the default and all the model's presets.
-function SizePicker({ props, choices, custom, t, option, example }) {
+function SizePicker({ props, choices, custom, t, option, example, empty }) {
   const [editing, setEditing] = React.useState(false);
   const customValue = props.value && !choices.some(choice => String(choice) === props.value);
   const manual = custom && (editing || customValue);
@@ -133,7 +156,7 @@ function SizePicker({ props, choices, custom, t, option, example }) {
         setEditing(false);
         props.onChange(e);
       }}>
-      <option value="">{t('defaults')}</option>
+      <option value="">{empty}</option>
       {!custom && customValue && <option value={props.value} disabled>{props.value}</option>}
       {choices.map(option)}
       {custom && <option value="@custom">{t('customSize')}</option>}
@@ -145,7 +168,11 @@ function SizePicker({ props, choices, custom, t, option, example }) {
 export function Field({ field, ui, node, setDraft }) {
   const { editor, t } = ui;
   const { port, key, type, unsupported } = field;
-  const linked = !!wireAt(editor.graph,node.id,port);
+  const wire = wireAt(editor.graph,node.id,port);
+  const linked=!!wire;
+  // Only unconnected inputs inherit Anything defaults. Do not advertise a
+  // model fallback while a connected variable is waiting for a write.
+  const empty=linked ? editor.graph.invalid.get(wire.id)==='undefinedValue'?t('undefinedValue'):'' : t('defaults');
   const disabled = editor.locked || linked || unsupported;
   const value = textAt(editor.graph,node.id,port,fieldValue(node,field));
   const id = React.useId();
@@ -176,7 +203,7 @@ export function Field({ field, ui, node, setDraft }) {
   </div>;
   if(field.kind==='boolean') return <div className="mi-field-line" data-input={port} title={field.description || key || label}>
     <span>{label}</span>
-    <Checkbox t={t} label={label} disabled={disabled} value={value} linked={linked} inheritable onChange={update}/>
+    <Checkbox t={t} label={label} disabled={disabled} value={value} linked={linked} empty={empty} inheritable onChange={update}/>
   </div>;
   const invalid = unsupported || value !== '' && parseField(field,value) === undefined;
   const limits = [field.min,field.max].filter(x => x !== undefined).join(' – ');
@@ -184,8 +211,8 @@ export function Field({ field, ui, node, setDraft }) {
     title={[label, key && label !== key && key, limits, field.description].filter(Boolean).join(' · ')}>
     <span>{label}</span>
     {type === 'size' && choices?.length && (!linked || !field.custom) ?
-      <SizePicker key={node.providerId + '/' + node.model} {...{props, choices, custom: field.custom === true, t, option, example}}/>
-      : (field.kind==='enum' || choices?.length) && !field.custom ? <select {...props} disabled={disabled || !choices?.length}><option value="">{t('defaults')}</option>
+      <SizePicker key={node.providerId + '/' + node.model} {...{props, choices, custom: field.custom === true, t, option, example, empty}}/>
+      : (field.kind==='enum' || choices?.length) && !field.custom ? <select {...props} disabled={disabled || !choices?.length}><option value="">{empty}</option>
       {value!=='' && !choices?.some(x=>String(x)===String(value)) && <option value={String(value)} disabled>{String(value)}</option>}
       {choices?.map(option)}</select> : <>
       <input {...props} {...(field.kind==='number' && !linked ? {
@@ -193,7 +220,7 @@ export function Field({ field, ui, node, setDraft }) {
           step:field.step ?? (field.integer || ['int','integer'].includes(type)?1:'any')
         } : {type:'text'})}
         maxLength={Math.min(MAX_PROMPT,field.maxLength || MAX_PROMPT)} list={suggestions.length ? id : undefined}
-        placeholder={unsupported ? t('unsupported') : example || limits || t('defaults')}/>
+        placeholder={unsupported ? t('unsupported') : linked ? empty : example || limits || empty}/>
       {suggestions.length > 0 && <datalist id={id}>{suggestions.map(option)}</datalist>}
     </>}
   </label>;
@@ -245,9 +272,9 @@ function Generator({ ui, node, layout }) {
   const locked = fixed(preset);
   const linked = !!wireAt(graph,node.id,'text');
   const issue = graph.issues.get(node.id) || (state.error?.id === node.id && state.error.code);
-  const step = state.progress?.order.indexOf(node.id) ?? -1;
-  const running = step >= 0 && state.progress.step === step;
-  const queued = step >= 0 && step > state.progress.step;
+  const running = state.progress?.active.has(node.id);
+  const waiting = state.progress?.waiting.has(node.id);
+  const queued = !running && state.progress?.queued.has(node.id);
   const hiddenModel = !model || model.unavailable;
   const blocked = editor.locked;
   const asset = output(node);
@@ -311,11 +338,11 @@ function Generator({ ui, node, layout }) {
         {node.results.length}
       </Button>}
       <span className="mi-meta">{node.dirty && asset ? t('dirty') : node.size || [node.aspect,node.tier].filter(Boolean).join(' · ') || (node.imageMode && t(node.imageMode)) || ''}</span>
-      <Button icon={running ? 'stop' : 'play'} size={13} label={t(running ? 'stop' : 'run')}
-        className={'mi-generate' + (running ? ' is-running' : '')}
+      <Button icon={running ? 'stop' : waiting ? 'clock' : 'play'} size={13} label={t(running ? 'stop' : waiting ? 'waitingInput' : 'run')}
+        className={'mi-generate' + (running ? ' is-running' : waiting ? ' is-waiting' : '')}
         disabled={!running && (blocked || graph.issues.has(node.id))}
         onClick={() => running ? editor.stop() : ui.run([node.id])}>
-        {t(running ? 'running' : queued ? 'queued' : 'run')}
+        {t(running ? 'running' : waiting ? 'waitingInput' : queued ? 'queued' : 'run')}
       </Button>
     </div>
   </>;
@@ -324,7 +351,7 @@ function Generator({ ui, node, layout }) {
 export function Card({ ui, node, selected, moving, number }) {
   const { t, editor } = ui;
   const spec=specFor(node);
-  if(flowNode(node)) return <FlowCard {...{ui,node,selected,moving,Pin}}/>;
+  if(flowNode(node)) return <FlowCard {...{ui,node,selected,moving,Pin,ControlPins}}/>;
   if(spec?.reader) {
     const problem=editor.graph.issues.get(node.id);
     return <article className={'mi-node mi-reader'+(selected?' is-selected':'')+(problem?' is-broken':'')}
@@ -347,27 +374,29 @@ export function Card({ ui, node, selected, moving, number }) {
     </article>;
   }
   const operation=spec?.symbol;
-  const title = labelOf(node, t);
+  const title=spec?.variable?t('writeNamed').replace('{name}',()=>node.title):labelOf(node,t);
   const layout = layoutOf(node,editor.graph);
   const progress = editor.state.progress;
-  const active = progress?.order[progress.step] === node.id;
-  return <article className={'mi-node' + (operation?' mi-operation':spec?.variable?' mi-condition mi-variable':spec?.conditional?' mi-condition':'') + (selected ? ' is-selected' : '') + (moving ? ' is-moving' : '') + (active ? ' is-running' : '')}
+  const active = progress?.active.has(node.id);
+  const issue=spec?.control && (editor.state.error?.id===node.id ? editor.state.error.code : editor.graph.issues.get(node.id));
+  return <article className={'mi-node' + (spec?.control?' mi-control'+(issue?' is-broken':''):operation?' mi-operation':spec?.variable?' mi-condition mi-variable':spec?.conditional?' mi-condition':'') + (selected ? ' is-selected' : '') + (moving ? ' is-moving' : '') + (active ? ' is-running' : '')}
     data-id={node.id} data-kind={node.kind} data-role={node.role} aria-label={title} aria-selected={selected}
-    style={{ width: widthOf(node), transform: 'translate(' + node.x + 'px,' + node.y + 'px)' }}>
-    <header className="mi-head" onDoubleClick={e => { e.stopPropagation(); if (!editor.locked && !e.target.closest('button')) ui.dialog('rename', node.id); }}>
+    title={spec?.control?t(issue || node.role+'Hint'):undefined}
+    style={{ width: widthOf(node),height:spec?.control?layout.height:undefined, transform: 'translate(' + node.x + 'px,' + node.y + 'px)' }}>
+    <header className="mi-head" onDoubleClick={e => { e.stopPropagation(); if (!spec?.variable && !editor.locked && !e.target.closest('button')) ui.dialog('rename', node.id); }}>
       {operation ? <i className="mi-op-symbol" aria-hidden="true">{operation}</i> :
         <i className="mi-chip"><Icon name={spec?.variable?'variable':combining(node) || spec ? node.role : node.kind}/></i>}
       <strong title={title}>{title}</strong>
-      {operation ? <OperandButtons ui={ui} node={node} spec={spec}/> : spec?.variable ?
-        <Button icon="edit" label={t('rename')} size={13} disabled={editor.locked} onClick={()=>ui.rename(node.id)}/> : <small>{String(number).padStart(2, '0')}</small>}
+      {node.role==='sequence'?<ArmButtons ui={ui} node={node}/>:operation ? <OperandButtons ui={ui} node={node} spec={spec}/> : !spec?.variable && <small>{String(number).padStart(2, '0')}</small>}
       <Button className="mi-more" icon="more" label={t('more')} onClick={e => ui.openMenu('node', e.currentTarget, node.id)}/>
     </header>
+    <ControlPins ui={ui} node={node}/>
     <div className="mi-content" style={{ paddingTop: layout.top ?? PIN_Y + 16 }}>
       {spec ? <ToolCard ui={ui} node={node} layout={layout} Preview={Preview}/> : generating(node) ? <Generator ui={ui} node={node} layout={layout}/> :
         combining(node) ? <Combine ui={ui} node={node}/> : <Source ui={ui} node={node}/>}
     </div>
     {[...layout.pins].map(([port,y]) => <Pin key={port} ui={ui} node={node} port={port} y={y}
       side="in" kind={portKind(node,port,editor.graph)}/> )}
-    <Pin ui={ui} node={node} side="out" kind={node.kind} y={layout.out}/>
+    {node.kind!=='flow' && <Pin ui={ui} node={node} side="out" kind={node.kind} y={layout.out}/>}
   </article>;
 }

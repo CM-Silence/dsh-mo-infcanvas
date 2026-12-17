@@ -2,7 +2,8 @@ import React from 'react';
 import { MAX_PROMPT, MEDIA, output } from '../lib/graph.js';
 import { endpoint, isCall } from '../lib/flows.js';
 import { enumEntries, sameBinding, textAt, textOutput, wireAt } from '../lib/fields.js';
-import { canRead } from '../lib/variables.js';
+import { canRead, displayValue } from '../lib/variables.js';
+import { ENTRY } from '../lib/control.js';
 import { Checkbox } from './checkbox.jsx';
 import { Button, Icon } from './icons.jsx';
 import { layoutOf, widthOf } from './layout.js';
@@ -13,21 +14,20 @@ export function Reader({ui,node,Pin}) {
   const {editor,t}=ui;
   const variable=editor.variableOf(node);
   const issue=editor.graph.issues.get(node.id);
-  const value=editor.graph.pending.has(node.id)?'…':show(node.kind,textOutput(editor.graph,node.id),t);
+  const value=displayValue(node.kind,editor.variableValue(node.variableId),t);
   const name=variable?.title || node.title;
-  const key=variable?(node.globalId?'@':'')+variable.id:'';
   const options=editor.variables.filter(v=>canRead(v.node,node));
   return <>
     <Button icon="readVariable" size={16} label={t('locateVariable')} disabled={!variable}
-      onClick={()=>ui.locate(key)}/>
-    <strong title={name}>{name}</strong>
-    <select value={key} aria-label={t('readVariable')} title={t('readVariable')} disabled={editor.locked || !options.length}
+      onClick={()=>ui.locate(node.variableId)}/>
+    <strong title={t('readNamed').replace('{name}',()=>name)}>{name}</strong>
+    <select value={variable?node.variableId:''} aria-label={t('readVariable')} title={t('readVariable')} disabled={editor.locked || !options.length}
       onChange={e=>editor.bindReader(node.id,e.target.value)}>
       {!variable && <option value="" disabled>{t('missingVariable')}</option>}
       {options.map(v=><option key={v.key} value={v.key}>{v.global?t('mainCanvas')+' · ':''}{v.node.title}</option>)}
     </select>
     <Icon name="down" size={13}/>
-    <output className="mi-scalar-result" title={issue?t(issue):value}>{issue?'!':value || '—'}</output>
+    <output className="mi-scalar-result" title={issue?t(issue):value}>{value}</output>
     <Pin ui={ui} node={node} side="out" kind={node.kind} y={19}/>
   </>;
 }
@@ -50,17 +50,18 @@ export function FlowValue({ui,port,value,disabled,set}) {
   return <input {...props} type={kind==='number'?'number':'text'} step={kind==='number'?'any':undefined} maxLength={MAX_PROMPT}/>;
 }
 
-export function FlowCard({ui,node,selected,moving,Pin}) {
+export function FlowCard({ui,node,selected,moving,Pin,ControlPins}) {
   const {editor,t}=ui;
   const graph=editor.graph,layout=layoutOf(node,graph);
-  const call=isCall(node);
+  const call=isCall(node),main=node.id===ENTRY;
+  const start=node.role==='start';
   const id=call?node.flowId:editor.scope;
   const title=call ? graph.flows.get(id)?.title : t(node.role);
   const issue=graph.issues.get(node.id) || (editor.state.error?.id===node.id && editor.state.error.code);
-  const tasks=call?editor.targets([node]):[];
+  const tasks=call?editor.targets([node]):start?editor.targets():[];
   const progress=editor.state.progress;
-  const running=progress && editor.owner(progress.order[progress.step])===node.id;
-  const edit=()=>ui.dialog('flowSettings',id);
+  const running=progress && (start || [...progress.active].some(id=>editor.owner(id)===node.id));
+  const edit=()=>{if(!main) ui.dialog('flowSettings',id);};
   function row(p,side) {
     const input=side==='in';
     const y=(input?layout.pins:layout.outs).get(p.id);
@@ -70,8 +71,9 @@ export function FlowCard({ui,node,selected,moving,Pin}) {
     const media=MEDIA.includes(p.kind);
     const value=input ? textAt(graph,node.id,p.id,node.params?.[p.id] ?? p.value) : textOutput(graph,node.id,p.id);
     const pending=source && graph.pending.has(source);
-    const asset=source && output(editor.runtime.nodes.get(source));
-    const label=pending?'…':media ? t(p.kind) : show(p.kind,value,t) || '—';
+    const asset=source && editor.runtime.nodes.has(source) && output(editor.runtime.nodes.get(source));
+    const issue=source && editor.runtime.issues.get(source);
+    const label=pending?'':issue==='undefinedValue'?t(issue):media ? t(p.kind) : show(p.kind,value,t) || '—';
     return <React.Fragment key={side+p.id}>
       <div className={'mi-field-line mi-flow-field'+(input?'':' is-output')} data-kind={p.kind}
         data-input={input?p.id:undefined} style={{top:y-15}}>
@@ -85,7 +87,7 @@ export function FlowCard({ui,node,selected,moving,Pin}) {
     </React.Fragment>;
   }
   return <article data-id={node.id} data-kind="flow" data-role={node.role} aria-label={title} aria-selected={selected}
-    className={'mi-node mi-flow mi-condition'+(selected?' is-selected':'')+(moving?' is-moving':'')+(running?' is-running':'')}
+    className={'mi-node mi-flow mi-condition'+(main?' mi-entry':'')+(selected?' is-selected':'')+(moving?' is-moving':'')+(running?' is-running':'')}
     style={{width:widthOf(node),height:layout.height,transform:'translate('+node.x+'px,'+node.y+'px)'}}
     onDoubleClick={e=>{
       if(e.target.closest('button,select,input,label') || editor.locked) return;
@@ -95,16 +97,17 @@ export function FlowCard({ui,node,selected,moving,Pin}) {
     <header className="mi-head">
       <i className="mi-chip"><Icon name={call?'subflow':node.role}/></i>
       <strong title={title}>{title}</strong>
-      {node.role==='start' && <small>{t('flowDefault')}</small>}
-      {tasks.length>0 && <Button icon={running?'stop':'play'} size={13} label={t(running?'stop':'run')}
-        disabled={!running && editor.locked} onClick={()=>running?editor.stop():ui.run(tasks,true)}/>}
+      {start && !main && <small>{t('flowDefault')}</small>}
+      {(start || tasks.length>0) && <Button icon={running?'stop':'play'} size={13} label={t(running?'stop':start?'runStart':'run')}
+        disabled={!running && (editor.locked || !tasks.length)} onClick={()=>running?editor.stop():ui.run(tasks,true)}/>}
       {call && <Button icon="expand" size={14} label={t('openFlow')} onClick={()=>ui.openFlow(id)}/>}
-      <Button icon="options" size={15} label={t('flowSettings')} disabled={editor.locked} onClick={edit}/>
+      {!main && <Button icon="options" size={15} label={t('flowSettings')} disabled={editor.locked} onClick={edit}/>}
       {call && <Button className="mi-more" icon="more" label={t('more')} onClick={e=>ui.openMenu('node',e.currentTarget,node.id)}/>}
     </header>
+    <ControlPins ui={ui} node={node}/>
     {layout.inputs.map(p=>row(p,'in'))}
     {layout.outputs.map(p=>row(p,'out'))}
-    {!layout.inputs.length && !layout.outputs.length &&
+    {!main && !layout.inputs.length && !layout.outputs.length &&
       <Button className="mi-empty-ports" icon="add" label={t('addPort')} onClick={edit}>{t('addPort')}</Button>}
     {issue && <div className="mi-issue" role="status" title={t(issue)}><Icon name="warning" size={14}/><span>{t(issue)}</span></div>}
   </article>;

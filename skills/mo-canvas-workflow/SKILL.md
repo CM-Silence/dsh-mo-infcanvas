@@ -39,6 +39,39 @@ whenToUse: 当用户想新建节点、串联生成步骤、将参考素材接入
 }
 ```
 
+## 流程控制和异步任务
+
+彩色数据线放进 edges。白色执行线用 execution 从主画布 Start 串起主链，再用 routes 指定分支。routes 的每项包含 from、to 和可选 out，省略 out 时走普通执行口或「完成」。也可以直接从 $start 写 routes。所有执行线都要能从 Start 到达，同一端口只能连一次。不要在两处重复描述同一条线。已有 Start 连线时，避免改动原流程。
+
+- 按条件执行不同操作用 kind 为 flow 的 execBranch。condition 为布尔输入，真、假分别从 exec:true、exec:false 引出。只取两段已有文字之一时用 branch。
+- 同时开始多条路径用 kind 为 flow 的 sequence。count 从 2 到 12，分支端口从 exec:0 开始。各路分别写入不同变量，汇合后再读取。共享的生成任务放在分开之前。
+- 循环用 kind 为 number 的 forLoop。first、last、step 为预先可确定的整数，步长非零。exec:body 指向循环体，普通输出为当前轮的数字索引。包括可到达的结束值，单个循环最多 100 轮。循环结束后要取值，先在循环体中写入变量。
+- 图片、音频、视频、AI 写作按白线先后启动，只有读取尚未生成的输出才等待。需要后续任务等图片生成时，必须通过 image 数据线接入。需要延续同一段文字时使用 text。不要为了让两个独立请求并发而额外添加延时。子工作流可以直接转交未完成的生成结果。
+- 循环与分支可能产生多个请求，说明模型、次数或上限以及用户需要确认的内容。添加草案只搭建工作流。不要代为执行或提交生成。
+
+下例同时写入两份文案，在「完成」后拼成文稿。整个过程只使用文本和变量。
+
+```json
+{
+  "title": "同时写入两段文案",
+  "variables": [
+    {"id":"first","kind":"text","title":"开头"},
+    {"id":"last","kind":"text","title":"结尾"},
+    {"id":"both","kind":"text","title":"文稿"}
+  ],
+  "nodes": [
+    {"id":"split","kind":"flow","role":"sequence","fields":[{"port":"count","value":"2"}]},
+    {"id":"a","kind":"text","role":"varText","variableId":"first","fields":[{"port":"a","value":"清晨，雾气散去。"}]},
+    {"id":"b","kind":"text","role":"varText","variableId":"last","fields":[{"port":"a","value":"傍晚，渔灯亮起。"}]},
+    {"id":"merge","kind":"text","role":"join","parts":["",""],"separator":"\n"},
+    {"id":"save","kind":"text","role":"varText","variableId":"both"}
+  ],
+  "edges":[{"from":"a","to":"merge","port":"part:0"},{"from":"b","to":"merge","port":"part:1"},{"from":"merge","to":"save","port":"a"}],
+  "execution":["split","save"],
+  "routes":[{"from":"split","out":"exec:0","to":"a"},{"from":"split","out":"exec:1","to":"b"}]
+}
+```
+
 ## 文稿、表格和本地工具
 
 不涉及生成的需求先查 `mo_canvas_nodes`。该工具返回内置节点的输出种类 kind、可写入的字段、初值、可连线字段 wire 和本地素材输入 localInput。字段的 port 原样使用，fields 中的 value 一律写成字符串。同一字段不要同时写入值和连线。用 frame 为 true、title 为简短组名，可以将本次新建的分支包在一个注释框里。
@@ -46,7 +79,9 @@ whenToUse: 当用户想新建节点、串联生成步骤、将参考素材接入
 - 用 mo_canvas_nodes 返回的 kind 与字段类型匹配。固定值直接放在目标节点的 fields 内。数字和布尔值写成字符串，例如 {"port":"option:steps","value":"24"}、{"port":"condition","value":"false"}。省略未覆盖的参数，保留模型默认设置。
 - 每种运算有单独的 role。数学运算用 sum、subtract、multiply、divide、modulo、power、min、max，输出 number。数字比较用 greater、greaterEqual、less、lessEqual、equal、notEqual，输出 boolean。布尔运算用 and、or、not、xor、nand、nor、xnor。取反 not 只有 a 一个输入。其他运算默认有 a、b 两个输入，可以通过 fields 或 edges 继续指定 c 至 z。按字母顺序计算，比较时每对相邻输入都须成立，xor 检查真值个数是否为奇数。
 - ifText、ifNumber、ifBoolean 和 ifEnum 的 condition 接收 boolean，真值选 a，假值选 b。文本、数字和布尔之间支持自动转换，直接指定起点和终点的 port，无需创建转换节点。
-- 需要命名并在多处共用的值用 varText、varNumber、varBoolean、varEnum，title 在同一画布内唯一。直接赋值设 conditional 为 false，填 a。按条件选择设 conditional 为 true，分别填 condition、a、b，或为其中的字段连接上游。varEnum 需要精确的 binding。读取节点用 readVariable，kind 与变量一致，variableId 填变量的本次草案 id 或已有节点 id。无需另接一条从定义到读取节点的线。
+- 变量放在草案的 variables 数组，每项填写 id、title、kind，可选 value 作为初始值。同一画布内名称唯一。kind 支持 text、number、boolean、enum、image、audio、video。枚举需要精确的 binding。媒体变量不要填写 value，使用同类型的素材线给编辑节点供值。未定义的变量要先赋值再读取。
+- 读取节点用 readVariable，写入节点分别用 varText、varNumber、varBoolean、varEnum、varImage、varAudio、varVideo。两者的 kind 与变量一致，variableId 填 variables 的草案 id 或 mo_canvas_inspect 返回的变量 id。允许多个写入节点。不要给读取节点接输入线。直接赋值设 conditional 为 false，填 a 或连接到 a。条件赋值设 conditional 为 true，分别填 condition、a、b，或连接上游。
+- 需要顺序赋值时，用 execution 数组依次列出新增的编辑节点、流程控制节点、生成任务和子工作流调用的草案 id，从 Start 开始运行。不要放 Start、读取、运算或素材节点。已有 Start 执行线时不要覆盖，请用户自行接入新步骤。读取在执行到每一步时取最近的赋值。只有简单选择时优先用 ifText、ifNumber、ifBoolean 或 ifEnum。
 - 复用已有子工作流前查 mo_canvas_inspect 返回的 subflows。添加调用使用 kind 为 flow、role 为 call、flowId 为定义 id 的节点。填写输入时使用 inputs 中的 id 作为 port，接出结果时在连线上使用 outputs 中的 id 作为 out。先检查类型与枚举绑定。只建议增加调用，修改函数定义由用户在子工作流标签中完成。
 - 固定的尺寸、质量等直接写在生成节点的 fields 里。按条件切换时使用 ifEnum，kind 为 enum，binding 填入目标的媒体 kind、providerId、model 和完整 port。a 和 b 只能使用同一模型同一参数的 choices，不能把普通文字线接到枚举输入。
 - 文稿用 document 的 text，按行选择用 list。table 的 text 需要表头，row 和 column 均从 1 开始。pickJson 的 path 可以写 shots[0].title。replaceText 做普通文字替换。branch 用 take 选择 a 或 b，只会执行选中的文字支路。

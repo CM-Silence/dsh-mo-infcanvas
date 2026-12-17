@@ -16,7 +16,12 @@ whenToUse: 当用户询问某个节点为何无法运行、模型切换后连线
 - badCount 或 badMode 要核对图片数量、首尾帧顺序、参考视频和图像模式能否同时使用。空白媒体源还需要用户选择文件或填写模型允许的链接。
 - badOption 要核对参数名、范围和枚举。固定尺寸不能写任意宽高。枚举绑定媒体类型、提供商、模型和参数名，wrongEnum 或 missingEnum 时先检查目标参数。固定值在参数旁的下拉框中选择，需要在两个值之间切换时，从目标端口拉出「条件选择 · 枚举」。数字与布尔按各自类型接线，不能把普通提示词用作选项。
 - fixedPrompt 表示预设没有 {prompt}。要从上游接入文字，先换成包含占位符的预设或取消预设。普通文字输入与文字线互斥，断开后原草稿会恢复。
-- 变量按 variableId 读取。missingVariable 时请在读取卡片上重新选择同类型变量。先确认变量所属画布，函数中的局部变量不能给其他函数读取。条件为真取 a，为假取 b。
+- 先检查 variables 中的声明和各读写节点的 variableId。missingVariable 表示原变量已被删除，需在侧栏确认并重新选择。undefinedValue 表示没有可读的值，检查初始值与赋值顺序。局部变量仅限当前子工作流的本次调用，主画布变量可跨调用读取与写入。条件为真取 a，为假取 b。
+- 顺着 execution 中的 from 和 to 从主画布 Start（$start）检查执行线。遇到 assignmentOrder 时检查编辑节点是否在读值的任务之前，输入是否依赖排在后面的步骤。多次赋值以当前步骤前最后一次为准，禁止从节点位置或创建先后推断。白线控制顺序，彩色线传递数据。
+- 查看 execution 里的 out，缺省或 exec 表示普通后续或「完成」。execBranch 只选 exec:true 和 exec:false 中的一路。sequence 从 exec:0 同时启动各路。forLoop 通过 exec:body 重复执行，结束后从 exec 继续。查看节点的 executionOutputs 核对端口。
+- parallelWrite 时将各分支的写入目标分开，parallelDependency 时把共享任务移到并行序列前。遇到 loopStepInvalid 或 loopPending 时检查上下界与步长是否为运行前可确定的整数、步长是否非零。loopIndexUnavailable 表示索引离开了循环体。单个循环最多 100 轮。
+- pendingCondition 表示条件暂时无法确定。若选择器的候选项本身需要新发模型请求，将请求接到 execBranch 的真、假执行口，分别把结果写入同一变量，再从「完成」后读取。不要预先运行两路来消除提示。
+- 「等待输入」说明上游结果尚未就绪。沿当前启用的彩色线查找来源。仅用白色箭头相连的独立生成任务可以同时运行。不要把仍在进行的请求判为失败，也不要要求用户重复提交。发现重复启动的可能时，先核对各循环轮数、生成历史和服务商记录。
 - 对照 subflows 里的 inputs 和 outputs 检查调用节点的 port 和 out。missingOutput 通常需要双击调用节点，将结果连到返回端口。检查 Start 默认值和每次调用的具体输入，避免直接或间接调用自身。
 - stale 表示生成结果对应旧输入，需要用户确认是否重新运行。结果计数为零只表示还没有产物。
 

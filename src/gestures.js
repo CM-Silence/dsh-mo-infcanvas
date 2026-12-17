@@ -1,10 +1,12 @@
 import React from 'react';
 import { specFor, wired } from '../lib/tools.js';
 import { flowNode, ports, sourceNode } from '../lib/flows.js';
-import { inputFor, portKind, SCALARS } from '../lib/graph.js';
+import { EXEC } from '../lib/control.js';
+import { inputFor, portKind } from '../lib/graph.js';
 import { combining, partKey, wireAt } from '../lib/fields.js';
 import { libraryDrag } from './flow-library.jsx';
 import { pinData } from './cards.jsx';
+import { edgeVelocity, visibleArea } from './viewport.js';
 import { center, intersect, socketPoint, stepZoom, WIDTH, world, zoom } from './layout.js';
 
 const editable = el => !!el?.closest?.('input,textarea,select,[contenteditable="true"]');
@@ -32,9 +34,13 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
   current.current = { ui, menu, modal, expanded };
   const stagePoint = e => relative(e, stage.current);
   const point = e => world(stagePoint(e), editor.board.view);
-  const cancel = () => { gesture.current = null; setMoving(null); setBox(null); setLink(null); setPanning(false); };
+  const stopPan=()=>{
+    const g=gesture.current;
+    if(g?.autoFrame!=null) { cancelAnimationFrame(g.autoFrame);g.autoFrame=null; }
+  };
+  const cancel = () => { stopPan(); gesture.current = null; setMoving(null); setBox(null); setLink(null); setPanning(false); };
   const startLink = pin => {
-    if (pin.side === 'in' && !inputFor(editor.getNode(pin.id), pin.kind, editor.catalog, pin.port, editor.graph)) {
+    if (pin.kind!==EXEC && pin.side === 'in' && !inputFor(editor.getNode(pin.id), pin.kind, editor.catalog, pin.port, editor.graph)) {
       editor.notify('unsupported', { error: true }); return;
     }
     setLink({ pin, point: socketPoint(editor.getNode(pin.id), pin.side, pin.port, editor.graph) });
@@ -71,6 +77,7 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
     window.addEventListener('blur', blur);
     window.addEventListener('keyup', keyup);
     return () => {
+      stopPan();
       el.removeEventListener('wheel', wheel);
       window.removeEventListener('blur', blur);
       window.removeEventListener('keyup', keyup);
@@ -94,7 +101,7 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
     };
     else if (menu) return;
     else if (mod && key === 'enter') fn = () => { if (e.altKey) editor.stop(); else if (!progress && !e.repeat) run(); };
-    else if (mod && key === 's') fn = () => editor.save();
+    else if (mod && key === 's') fn = () => editor.templateMeta ? ui.saveTemplate() : editor.save();
     else if (editable(e.target)) { e.stopPropagation(); return; }
     else if (mod) {
       fn = ({
@@ -184,6 +191,33 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
       g.type==='move' ? e.target.closest('.mi-head') || node : stage.current;
     capture.setPointerCapture(e.pointerId);
   }
+  function translate(g,dx,dy) {
+    const z=editor.board.view.z;
+    if(g.resize) editor.dragFrame(g.id,dx/z,dy/z,g.group,null,true);
+    else if(g.members) editor.moveSelection(dx/z,dy/z,g.group,g.members);
+    else editor.move(g.ids,dx/z,dy/z,g.group);
+  }
+  function followEdge(g,now) {
+    g.velocity=edgeVelocity(now,visibleArea(stage.current));
+    if(!g.velocity.x && !g.velocity.y) return stopPan();
+    if(g.autoFrame!=null) return;
+    let lastTime=performance.now();
+    const tick=time=>{
+      g.autoFrame=null;
+      if(gesture.current!==g || !stage.current || editor.locked || current.current.modal || current.current.menu) return;
+      const elapsed=Math.max(0,Math.min(time-lastTime,40))/1000;
+      lastTime=time;
+      const dx=g.velocity.x*elapsed,dy=g.velocity.y*elapsed;
+      // Keep the grab point under the cursor even if it stops moving.
+      if(dx || dy) {
+        const view=editor.board.view;
+        translate(g,dx,dy);
+        editor.view({...view,x:view.x-dx,y:view.y-dy});
+      }
+      g.autoFrame=requestAnimationFrame(tick);
+    };
+    g.autoFrame=requestAnimationFrame(tick);
+  }
   function move(e) {
     const now = last.current = stagePoint(e);
     const g = gesture.current;
@@ -193,18 +227,11 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
     if (!g.moved && Math.hypot(dx, dy) < (g.button === 2 ? 6 : 3)) return;
     g.moved = true;
     if (g.type === 'pan') editor.view({ ...g.view, x: g.view.x + dx, y: g.view.y + dy });
-    if (g.type === 'move') {
-      setMoving(g.ids);
-      const mx=(now.x-g.previous.x)/g.view.z, my=(now.y-g.previous.y)/g.view.z;
-      if(g.members) editor.moveSelection(mx,my,g.group,g.members);
-      else editor.move(g.ids,mx,my,g.group);
-      g.previous = now;
-    }
-    if(g.type==='frame') {
-      const mx=(now.x-g.previous.x)/g.view.z, my=(now.y-g.previous.y)/g.view.z;
-      if(g.resize) editor.dragFrame(g.id,mx,my,g.group,null,true);
-      else editor.moveSelection(mx,my,g.group,g.members);
+    if(g.type==='move' || g.type==='frame') {
+      if(g.ids) setMoving(g.ids);
+      translate(g,now.x-g.previous.x,now.y-g.previous.y);
       g.previous=now;
+      followEdge(g,now);
     }
     if (g.type === 'box') {
       setBox(rectOf(g.start, now));
@@ -222,6 +249,7 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
   function up(e) {
     const g = gesture.current;
     if (!g || g.pointer !== e.pointerId) return;
+    stopPan();
     gesture.current = null;
     setMoving(null); setBox(null); setPanning(space.current);
     if (g.type === 'pan' && g.button === 2 && g.moved) noMenu.current = Date.now() + 200;
@@ -234,6 +262,7 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
     if (end?.closest('.mi-node')) {
       const id = end.closest('.mi-node').dataset.id;
       const node = editor.getNode(id);
+      if(g.pin.kind===EXEC) return editor.link(g.pin,{id,side:g.pin.side==='in'?'out':'in',kind:EXEC,port:EXEC});
       if(g.pin.side==='in') {
         const out=ports(node,'out',editor.graph.flows).find(p=>p.kind===g.pin.kind);
         return editor.link(g.pin,{id,side:'out',kind:out?.kind || node.kind,port:out?.id});
@@ -263,7 +292,7 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
     if(frame) return ui.openMenu('frame',e,frame);
     const edge = e.target.closest('[data-wire]')?.dataset.wire;
     const pin = pinData(e.target);
-    if (pin && (editor.edgesFor(pin).length || SCALARS.includes(pin.kind) && !e.target.closest('[aria-disabled=true]'))) return ui.openMenu('pin', e, id, pin);
+    if (pin && (editor.edgesFor(pin).length || !e.target.closest('[aria-disabled=true]') && pin.kind!==EXEC)) return ui.openMenu('pin', e, id, pin);
     if (id && !editor.state.selected.includes(id)) editor.select([id]);
     if (edge) editor.select([], edge);
     if (edge || id) ui.openMenu(edge ? 'edge' : 'node', e, edge || id);
@@ -300,6 +329,7 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
     rootEvents: { onKeyDown: keyDown, onPaste },
     stageEvents: {
       onPointerDown: down, onPointerMove: move, onPointerUp: up, onPointerCancel: cancel, onContextMenu: context,
+      onLostPointerCapture:e=>{if(gesture.current?.pointer===e.pointerId) cancel();},
       onDoubleClick: e => {
         if (!e.target.closest('.mi-node,[data-wire],[data-frame],button') && !editor.locked) ui.addAt(stagePoint(e));
       },
@@ -313,8 +343,7 @@ export function useGestures(ui, stage, tool, setTool, modal, menu, expanded) {
         if(!item || !e.dataTransfer.types.includes(libraryDrag)) return importFiles(e.dataTransfer.files,point(e),e.target);
         const p=point(e),pin=pinData(e.target);
         if(item.type==='call') ui.callFlow(item.id,{x:p.x-134,y:p.y-18});
-        else if(pin?.side==='in') ui.readVariable(item.id,null,pin);
-        else ui.readVariable(item.id,{x:p.x-107,y:p.y-20});
+        else ui.openMenu('access',e,item.id,pin,pin?null:{x:p.x-107,y:p.y-20});
       }
     }
   };

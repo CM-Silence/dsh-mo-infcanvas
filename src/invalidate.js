@@ -1,5 +1,4 @@
 import { descendants, output } from '../lib/graph.js';
-import { isVariable } from '../lib/variables.js';
 import { activeInput, executes, specFor } from '../lib/tools.js';
 import { portOf, toolValue } from '../lib/fields.js';
 import { expandGraph, isCall, needsPlan, replaceSheet, scopeKey, sheet } from '../lib/flows.js';
@@ -25,10 +24,12 @@ export function disconnect(board,remove,ids=[]) {
     }
   } while(changed);
   const dropped=board.edges.filter(lost);
-  return {board:{...board,nodes:board.nodes.filter(n=>!deleted.has(n.id)),edges:board.edges.filter(e=>!lost(e))},dropped};
+  const exec=(board.exec || []).filter(e=>!lost(e));
+  return {board:{...board,nodes:board.nodes.filter(n=>!deleted.has(n.id)),edges:board.edges.filter(e=>!lost(e)),
+    ...(exec.length!==board.exec?.length && {exec})},dropped};
 }
 
-function affected(board,ids) {
+function affected(board,ids,plan) {
   const links=new Map(board.nodes.map(n=>[n.id,[]]));
   const nodes=new Map(board.nodes.map(n=>[n.id,n]));
   const index={nodes,incoming:new Map(board.nodes.map(n=>[n.id,[]])),tools:new Map(),text:new Map()};
@@ -36,7 +37,20 @@ function affected(board,ids) {
     links.get(e.from).push(e);
     index.incoming.get(e.to).push(e);
   }
+  // Writes and reads are ordered by the execution chain, not data wires.
+  // Still invalidate consumers of a changed declaration or assignment.
+  if(plan) {
+    const readers=new Map();
+    for(const [id,key] of plan.reads) {
+      if(!readers.has(key)) readers.set(key,[]);
+      readers.get(key).push({to:id,variable:true});
+    }
+    for(const [key,list] of readers) links.set('#'+key,list);
+    for(const [id,key] of plan.writes) links.get(id).push({to:'#'+key,variable:true});
+    for(const key of ids.slice()) if(readers.has(key)) ids.push('#'+key);
+  }
   return descendants(links,ids,e=>{
+    if(e.variable) return false;
     const target=nodes.get(e.to);
     return !activeInput(target,portOf(e),specFor(target)?.conditional ? toolValue(index,target).values.condition : undefined);
   });
@@ -49,16 +63,13 @@ export function dirtyFrom(board,ids,globals) {
     try { plan=expandGraph(board); } catch { return board; }
     const initial=new Set(ids);
     ids=[...ids,...Array.from(plan.owners).filter(([,owner])=>initial.has(owner)).map(([id])=>id)];
-    // An erased global no longer has a wire. Its readers must still lose
-    // their cached results, including in a nested standalone preview.
-    const changedGlobals=globals || (!board[scopeKey] && initial);
-    if(changedGlobals) for(const [reader,variable] of plan.globalReads)
-      if(changedGlobals.has(variable)) ids.push(reader);
+    if(globals) for(const [reader,key] of plan.reads)
+      if(key.startsWith('@') && (globals.has(key.slice(1)) || globals.has('#'+key.slice(1)))) ids.push(reader);
     if(!ids.length) return board;
     // A direct Start → Return path has no intermediate node of its own.
     for(const e of board.edges) if(initial.has(e.from) && e.out) ids.push(e.to);
   }
-  const changed=affected(plan?.board || board,ids);
+  const changed=affected(plan?.board || board,ids,plan);
   const nodes=board.nodes.map(n=>{
     if(isCall(n) && n.cache.length) {
       // Results of removed steps must not linger in saved or shared files.
@@ -69,7 +80,8 @@ export function dirtyFrom(board,ids,globals) {
     return changed.has(n.id) && output(n) && executes(n) ? {...n,dirty:true} : n;
   });
   const updated={...board,nodes};
-  if(board[scopeKey] || !board.flows?.some(f=>f.nodes.some(n=>n.globalId && changed.has(n.globalId)))) return updated;
+  if(board[scopeKey] || !board.flows?.some(f=>f.nodes.some(n=>n.variableId?.startsWith('@') &&
+    (changed.has(n.variableId.slice(1)) || changed.has('#'+n.variableId.slice(1)))))) return updated;
   // A subworkflow tab has an independent cache for its Start defaults.
   return {...updated,flows:board.flows.map(flow=>{
     const preview=dirtyFrom(sheet(updated,flow.id),[],changed);
@@ -79,16 +91,20 @@ export function dirtyFrom(board,ids,globals) {
 
 // Layout, names, previews and panning do not invalidate billable tasks.
 const content=({x,y,title,expanded,results,dirty,cache,...n})=>JSON.stringify(n);
+export function changedContent(previous,next) {
+  if(previous.edges!==next.edges || previous.exec!==next.exec || previous.variables!==next.variables ||
+     previous.nodes.length!==next.nodes.length) return true;
+  return next.nodes.some((n,i)=>n!==previous.nodes[i] && content(n)!==content(previous.nodes[i]));
+}
 export function storeSheet(project,id,next,previous) {
-  if(!id) {
-    if(!next.flows?.length || previous.nodes===next.nodes) return next;
-    const kept=new Set(next.nodes.map(n=>n.id));
-    const removed=previous.nodes.filter(n=>isVariable(n) && !kept.has(n.id)).map(n=>n.id);
-    return removed.length ? dirtyFrom(next,removed) : next;
+  if(previous.exec!==next.exec) {
+    const sources=new Set([...previous.exec || [],...next.exec || []].map(e=>e.to));
+    for(const n of previous.nodes) if(sources.has(n.id) && n.variableId) sources.add(n.variableId);
+    next=dirtyFrom(next,[...sources]);
   }
+  if(!id) return next;
   const updated=replaceSheet(project,id,next);
-  if(previous.edges===next.edges && previous.nodes.length===next.nodes.length &&
-      next.nodes.every((n,i)=>n===previous.nodes[i] || content(n)===content(previous.nodes[i]))) return updated;
+  if(!changedContent(previous,next)) return updated;
   return invalidateCalls(updated,id);
 }
 export function invalidateCalls(project,id) {
