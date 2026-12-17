@@ -140,3 +140,126 @@ test('fixed sizes, preset locks and cycles are checked at the graph and workflow
   assert.throws(()=>planRun(wired,catalog,[wired.nodes[1].id]),{code:'badOption'});
   assert.throws(()=>validateAdditions(base,wired,catalog));
 });
+
+async function assistantFixture(t) {
+  const f=await fixture({acknowledged:true});
+  t.after(f.close);
+  const id='scope-test';
+  const context={agent:{session:{id}},signal:new AbortController().signal};
+  const tool=(name,args={})=>f.tools.get('mo_canvas_'+name).execute(args,context);
+  const api=async (route,method='GET',extra='',value)=>{
+    const res=await fetch(f.origin+'/api/mo-infcanvas/'+route+'?session='+id+extra,{
+      method,headers:{'x-mo-infcanvas':'1','content-type':'application/json'},body:JSON.stringify(value)
+    });
+    const data=await res.json();
+    assert.ok(res.ok,JSON.stringify(data));
+    return data;
+  };
+  const save=board=>api('board','PUT','',{revision:0,board});
+  const draft=async()=>(await api('assistant')).draft;
+  const catalog=await f.services.get('moAnythingMedia').catalog();
+  return {f,tool,api,save,draft,catalog};
+}
+
+test('focused discovery, validation-only checks and errors keep the pending draft intact',async t=>{
+  const {f,tool,draft,api}=await assistantFixture(t);
+  const {nodes}=await tool('nodes',{roles:['source','join','format','generate','sequence']});
+  assert.deepEqual(nodes.map(n=>n.role).sort(),['format','generate','join','sequence','source']);
+  assert.match(nodes.find(n=>n.role==='join').inputs,/part:0/);
+  const choices=await tool('models',{kind:'video',input:'image',local:true});
+  assert.ok(choices.models.length);
+  assert.ok(choices.models.every(m=>m.inputs.image?.local));
+  const exact=await tool('models',{kind:'image',providerId:'photo',model:imageModel});
+  const field=exact.models[0].fields.find(v=>v.kind==='enum');
+  assert.deepEqual(field.binding,{kind:'image',providerId:'photo',model:imageModel,port:field.port});
+  const {scopeId,revision}=await tool('inspect');
+  assert.equal(scopeId,'$main');
+  const first=await tool('build',{...recipe,scopeId,revision});
+  assert.ok(first.ok,JSON.stringify(first));
+  assert.equal(first.preflight.modelRequests,2);
+  const pending=await draft();
+  const check=await tool('build',{...recipe,checkOnly:true,execution:['img','movie']});
+  assert.equal(check.checkOnly,true);
+  assert.equal(check.preflight.modelRequests,2);
+  const choice=await tool('build',{checkOnly:true,nodes:[
+    ...['left','right'].map(id=>({id,kind:'text',role:'writeText',fields:[{port:'text',value:id},{port:'instruction',value:'polish'}]})),
+    {id:'pick',kind:'text',role:'branch',fields:[{port:'take',value:'a'}]}
+  ],edges:[edge('left','pick','a'),edge('right','pick','b')]});
+  assert.equal(choice.preflight?.modelRequests,1,JSON.stringify(choice));
+  assert.match((await tool('build',{...recipe,execution:['join']})).issue,/Invalid execution step join/);
+  assert.equal((await tool('build',{...recipe,execution:['movie','img']})).code,'assignmentOrder');
+  assert.equal((await tool('build',{...recipe,revision:revision+1})).code,'staleContext');
+  const conflict=await tool('build',{
+    variables:[{id:'a',kind:'text',title:'Shared'}],
+    nodes:[{id:'fork',kind:'flow',role:'sequence'},...['left','right'].map(id=>({id,kind:'text',role:'varText',variableId:'a',fields:[{port:'a',value:id}]}))],
+    execution:['fork'],routes:[{from:'fork',out:'exec:0',to:'left'},{from:'fork',out:'exec:1',to:'right'}]
+  });
+  assert.equal(conflict.code,'parallelWrite');
+  assert.equal(conflict.id,'fork');
+  assert.deepEqual(await draft(),pending);
+  assert.equal((await api('board')).board.nodes.length,0);
+  assert.equal(f.calls.length,0);
+});
+
+test('context binds local variables, global reads and Start inputs to the inspected subworkflow across tab changes',async t=>{
+  const {tool,save,api,draft,catalog}=await assistantFixture(t);
+  const e=new Editor('test',{});
+  e.ready=true;
+  e.set({catalog,gate:''});
+  t.after(()=>{clearTimeout(e.timer);clearTimeout(e.toastTimer);});
+  const global=e.declare('text','Project',null,null,false,{value:'private value'}).variable;
+  const rect={width:1280,height:760};
+  const flow=e.newFlow(rect,key=>key);
+  const start=flow.nodes.find(n=>n.role==='start');
+  const local=e.declare('text','Local',null,null,false,{value:'initial'}).variable;
+  await save(e.project);
+  await api('assistant','POST','&active=1&scope='+flow.id+'&selected='+start.id+',bogus');
+  const info=await tool('inspect');
+  assert.deepEqual(info.selected,[start.id]);
+  assert.equal(info.scopeId,flow.id);
+  assert.equal(info.subflows[0].callable,false);
+  assert.equal(info.start.outputs[0].id,start.ports[0].id);
+  assert.ok(info.variables.some(v=>v.id==='@'+global.id));
+  assert.ok(info.variables.some(v=>v.id===local.id));
+  assert.doesNotMatch(JSON.stringify(info),/private value/);
+  assert.equal((await tool('build',{...recipe,scopeId:'$main'})).code,'staleContext');
+  const response=await tool('build',{scopeId:info.scopeId,revision:info.revision,
+    nodes:[{id:'read',role:'readVariable',kind:'text',variableId:'@'+global.id},
+      {id:'join',kind:'text',role:'join',parts:['prefix','']},
+      {id:'save',kind:'text',role:'varText',variableId:local.id}],
+    edges:[edge('read','join'),{...edge(start.id,'join'),out:start.ports[0].id},edge('join','save','a')],
+    execution:['save']});
+  assert.ok(response.ok,JSON.stringify(response));
+  const proposal=await draft();
+  assert.equal(proposal.scope,flow.id);
+  assert.equal(proposal.exec[0].from,start.id);
+  assert.deepEqual(proposal.edges.map(e=>e.port),['part:1','part:2','a']);
+  e.switchTab();
+  assert.ok(e.addDraft(proposal,rect));
+  assert.equal(e.scope,flow.id);
+  assert.equal(e.project.nodes.length,0);
+  assert.equal(e.board.nodes.length,5);
+  assert.equal(e.graph.invalid.size,0);
+  e.history();
+  assert.equal(e.board.nodes.length,2);
+});
+
+test('an existing Start path can be extended from a free output but never overwritten',async t=>{
+  const {tool,save,catalog,draft}=await assistantFixture(t);
+  const base=emptyBoard();
+  const head=compileWorkflow({nodes:[{...still,prompt:'sky'}],execution:['img']},base,catalog);
+  await save({...base,...head});
+  const info=await tool('inspect');
+  assert.equal(info.start.free,false);
+  const [producer]=info.nodes;
+  assert.deepEqual(producer.freeExecutionOutputs,['exec']);
+  const extension={nodes:[scene],edges:[edge(producer.id,'movie')],routes:[{from:producer.id,to:'movie'}]};
+  const result=await tool('build',extension);
+  assert.ok(result.ok,JSON.stringify(result));
+  assert.equal(result.preflight.modelRequests,2);
+  const proposal=await draft();
+  assert.equal(proposal.exec[0].from,producer.id);
+  assert.equal((await tool('build',{...extension,execution:['movie']})).ok,false);
+  assert.equal((await tool('build',{...extension,routes:[{from:'$start',to:'movie'}]})).ok,false);
+  assert.deepEqual(await draft(),proposal);
+});

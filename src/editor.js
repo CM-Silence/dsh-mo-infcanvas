@@ -5,11 +5,11 @@ import {
 import { activeInput, executes, firstPort, MAX_ARMS, multiple, resizeOperands, specFor } from '../lib/tools.js';
 import { canRead, isAccess, isSetter, nameKey, variableList } from '../lib/variables.js';
 import { armKey, controlLink, ENTRY, EXEC, execIssue, mainStart } from '../lib/control.js';
-import { freshRun, prepareRun, playRun } from '../lib/execution.js';
+import { freshRun, prepareRun, playRun, runTargets } from '../lib/execution.js';
 import { initialVariable, placeAccess, retarget, updateDeclaration } from './bindings.js';
 import { OPERANDS } from '../lib/operators.js';
 import { MAX_FRAMES } from '../lib/frames.js';
-import { boundary, dependsOn, expandGraph, flowMap, flowNode, isCall, needsPlan, portFor, replaceSheet, sheet, sourceNode, startOf } from '../lib/flows.js';
+import { boundary, dependsOn, expandGraph, flowMap, flowNode, isCall, needsPlan, portFor, replaceSheet, sheet, sourceNode } from '../lib/flows.js';
 import { createFlow, importedFlows, portableSelection, templateFlow } from './flow-editor.js';
 import { changedContent, dirtyFrom, disconnect, invalidateCalls, recordResult, storeSheet } from './invalidate.js';
 import { runLocal } from './media.js';
@@ -339,37 +339,7 @@ export class Editor {
   }
   // Limit "run all" to active branches ending at a sink. An explicitly
   // selected task can still be run independently to inspect an alternative.
-  targets(scope) {
-    const graph=this.runtime,plan=this.graph.plan;
-    const start=startOf(this.board)?.id;
-    const program=plan?.programs.get(start) || [];
-    const detached=this.board.exec?.length && !this.board.exec.some(edge=>edge.from===start);
-    if((program.length || detached) && (!scope || scope.some(n=>n.id===start))) return [start];
-    let pool=scope || this.board.nodes;
-    const actions=pool.filter(n=>program.includes(n.id) || isCall(n) && plan?.programs.get(n.id)?.length);
-    if(scope && actions.length===scope.length) return actions.map(n=>n.id);
-    if(plan) {
-      const allowed=new Set(pool.map(n=>n.id));
-      const exposed=plan.exposed;
-      pool=plan.board.nodes.filter(n=>{
-        const owner=this.owner(n.id);
-        if(!allowed.has(owner)) return false;
-        if(owner===n.id || exposed.has(n.id)) return true;
-        const call=this.getNode(owner);
-        return isCall(call) && !this.graph.flows.get(call.flowId).nodes.find(x=>x.role==='return').ports.length;
-      });
-    }
-    const ids=new Set(pool.map(n=>n.id));
-    // An unsequenced write is dormant. Do not enqueue a model that feeds
-    // only its data input just because the setter is a graph sink.
-    const sinks=new Set(pool.filter(n=>!isSetter(n) && !graph.outgoing.get(n.id).some(e=>ids.has(e.to))).map(n=>n.id));
-    const live=new Set(sinks);
-    for(const id of live) for(const e of graph.incoming.get(id)) {
-      if(ids.has(e.from) && !graph.inactive.has(e.id)) live.add(e.from);
-    }
-    const scheduled=pool.filter(n=>live.has(n.id) && (executes(n) || sinks.has(n.id) && graph.pending.has(n.id))).map(n=>n.id);
-    return [...new Set([...actions.map(n=>n.id),...scheduled.filter(id=>!actions.some(n=>this.owner(id)===n.id))])];
-  }
+  targets(scope) { return runTargets(this.board,this.graph,scope); }
   selectedTargets() {
     const nodes=this.state.selected.map(id=>this.getNode(id)).filter(Boolean);
     return nodes.length ? this.targets(nodes) : [];
@@ -405,14 +375,15 @@ export class Editor {
   addDraft(draft, rect) {
     if (this.locked || !draft) return false;
     try {
-      if(this.scope && (draft.exec?.length || draft.nodes.some(n=>n.variableId) ||
-          draft.edges.some(edge=>this.project.nodes.some(node=>node.id===edge.from)))) this.switchTab('');
-      const { combined, index } = validateAdditions(this.board,draft,this.catalog);
+      const scope=draft.scope ?? '';
+      if(scope && !this.graph.flows.has(scope)) throw new Error('draftStale');
+      const { combined, index } = validateAdditions(sheet(this.project,scope),draft,this.catalog);
+      if(scope!==this.scope) this.switchTab(scope);
       // Lay out just the new subgraph. The old cards never jump, including
       // when an upstream output on this board is wired into the proposal.
       const ids = new Set(draft.nodes.map(n=>n.id));
       const sub={...emptyBoard(),flows:this.project.flows,nodes:draft.nodes,variables:combined.variables,
-        edges:draft.edges.filter(e=>ids.has(e.from)),exec:draft.exec || []};
+        edges:draft.edges.filter(e=>ids.has(e.from)),exec:(draft.exec || []).filter(e=>ids.has(e.from))};
       const arranged = arrange(sub,inspect(sub,this.catalog));
       const old = this.hasContent && bounds(this.objects,this.graph);
       const x = old ? old.x + old.width + 125 : 0;

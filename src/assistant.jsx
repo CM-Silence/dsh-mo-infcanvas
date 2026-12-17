@@ -70,8 +70,10 @@ export function installTranscript(ctx) {
 }
 
 function WorkflowPreview({ editor, draft, t, onAccept, onDismiss, busy }) {
-  const nodes=new Map([...editor.project.nodes,...draft.nodes].map(n=>[n.id,n]));
   const flows=editor.graph.flows;
+  const targetFlow=flows.get(draft.scope);
+  const nodes=new Map([...(targetFlow || editor.project).nodes,...draft.nodes].map(n=>[n.id,n]));
+  const destination=targetFlow?.title || t('mainCanvas');
   const label=n=>flows.get(n?.flowId)?.title || (n && labelOf(n,t));
   const link=e=>{
     const source=nodes.get(e.from),target=nodes.get(e.to);
@@ -82,7 +84,7 @@ function WorkflowPreview({ editor, draft, t, onAccept, onDismiss, busy }) {
   };
   return <section className="mi-plan" aria-label={t('proposal')}>
     <details>
-      <summary title={t('preview')}>{draft.title || t('proposal')} · {draft.nodes.length} <Icon name="grid" size={13}/> {draft.edges.length+(draft.exec?.length || 0)} <Icon name="link" size={13}/></summary>
+      <summary title={t('preview')}>{destination} · {draft.title || t('proposal')} · {draft.nodes.length} <Icon name="grid" size={13}/> {draft.edges.length+(draft.exec?.length || 0)} <Icon name="link" size={13}/></summary>
       <ol>
         {draft.variables?.map(v=><li key={v.id}>{t('variables')} · {v.title} · {t(v.kind)}</li>)}
         {draft.nodes.map(n => <li key={n.id}>
@@ -222,7 +224,7 @@ export function Assistant({ root, editor, expanded, gate, reading, host, t, atta
   const [chat, showChat] = React.useState(false);
   const running = host.useSession(s => !!s.running);
   const pending = host.useSessionStatus(s => !!s.get(editor.session)?.pendingInteraction);
-  const [draft,refresh] = useDraft(editor,!gate,running,chat,showChat);
+  const [draft,refresh] = useDraft(editor,!gate && !reading,running,chat,showChat);
   const [busy,setBusy] = React.useState(false);
   const previous = React.useRef(running);
   React.useEffect(() => {
@@ -244,13 +246,30 @@ export function Assistant({ root, editor, expanded, gate, reading, host, t, atta
     if (!seat || !visible || pending) return;
     seat.querySelector('[data-composer-input]')?.focus({preventScroll:true});
   }, [seat, visible, pending]);
+  // Keep the tool context attached to the active sheet even when the short
+  // layout swaps the composer for the transcript. Only send IDs, never text.
+  const active=!reading && !gate && open && (visible || running);
+  const scope=editor.scope;
+  const selection=active?[...editor.selectionIds()].slice(0,60).join(','):'';
+  const requests=React.useRef(Promise.resolve());
   React.useEffect(() => {
-    if (!visible || gate) return;
-    const mark = () => editor.api.presence(true).catch(()=>{});
+    if(!active) return;
+    const mark=()=>{
+      requests.current=requests.current.then(()=>editor.api.presence(true,scope,selection.split(','))).catch(()=>{});
+    };
     mark();
-    const timer = setInterval(mark,45000);
-    return () => { clearInterval(timer); editor.api.presence(false).catch(()=>{}); };
-  }, [editor,visible,gate]);
+    const timer=setInterval(mark,45000);
+    return ()=>clearInterval(timer);
+  },[editor,active,scope,selection]);
+  React.useEffect(()=>{
+    if(!active) return;
+    return ()=>{
+      requests.current=requests.current.then(()=>editor.api.presence(false)).catch(()=>{});
+    };
+  },[editor,active]);
+  React.useEffect(()=>{
+    if(active && !editor.locked && editor.state.saving==='saving') void editor.save();
+  },[editor,active,running,scope]);
   if (!seat || gate) return null;
   const resolve = async apply => {
     if (busy || !draft) return;

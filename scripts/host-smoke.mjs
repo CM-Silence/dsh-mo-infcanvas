@@ -45,8 +45,8 @@ const f = await fixture({ samples, async serve(req,res) {
       created:Math.floor(Date.now()/1000), choices:[{ index:0,delta,finish_reason }] }) + '\n\n');
   }
   if (workflow && body.messages.at(-1)?.role === 'tool') toolResults.push(body.messages.at(-1).content);
-  if (workflow && names.length && toolRequests < 4) {
-    const [name,args] = [['mo_canvas_inspect',{}],['mo_canvas_models',{kind:'video', model:'clip-image'}],['mo_canvas_nodes',{role:'table'}],['mo_canvas_build',recipe]][toolRequests++];
+  if (workflow && names.length && toolRequests < 5) {
+    const [name,args] = [['mo_canvas_inspect',{}],['mo_canvas_models',{kind:'video', model:'clip-image'}],['mo_canvas_nodes',{role:'table'}],['mo_canvas_build',{...recipe,checkOnly:true}],['mo_canvas_build',recipe]][toolRequests++];
     console.log('Tool request',name,'available',names.join(','),'canvas hint',JSON.stringify(body.messages).includes('InfCanvas assistant'));
     if (body.messages.at(-1)?.role === 'tool') console.log('Tool result',JSON.stringify(body.messages.at(-1).content).slice(0,140));
     send({role:'assistant',tool_calls:[{index:0,id:'call_'+toolRequests,type:'function',function:{name,arguments:JSON.stringify(args)}}]});
@@ -339,15 +339,19 @@ ${missing ? '' : `- id: dsh-mo-anything
     await page.keyboard.press('Enter');
     await css('.mi-plan').waitFor({timeout:16000});
     await css('.mi-mini').getByText('节点草案已备好', {exact:false}).first().waitFor();
-    assert.equal(toolRequests,4);
-    assert.equal(toolResults.length,4);
-    const [inspection,catalog,tools,result] = toolResults.map(x=>JSON.parse(x));
+    assert.equal(toolRequests,5);
+    assert.equal(toolResults.length,5);
+    const [inspection,catalog,tools,checked,result] = toolResults.map(x=>JSON.parse(x));
     assert.equal(inspection.total,0);
+    assert.equal(inspection.scopeId,'$main');
+    assert.equal(checked.checkOnly,true);
+    assert.equal(checked.preflight.modelRequests,2);
+    assert.equal(result.checkOnly,false);
     assert.ok(catalog.models[0].inputs.image);
     assert.equal(tools.nodes[0].role,'table');
     assert.ok(tools.nodes[0].fields.find(x=>x.port==='row').wire);
     assert.equal(result.ok,true);
-    const processRow=page.locator('.mi-mini [data-turn-process][data-turn-process-tool-calls="4"]').last();
+    const processRow=page.locator('.mi-mini [data-turn-process][data-turn-process-tool-calls="5"]').last();
     await processRow.waitFor({state:'attached'});
     const details=processRow;
     await details.click();
