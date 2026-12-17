@@ -20,10 +20,10 @@
 | [Miro Flows](https://help.miro.com/hc/en-us/articles/29681832191378-Flows-overview) | 将便签、表格和文档作为流程的起点 | 从表格或文稿开始，文本结果可直接下载 |
 | [Figma Weave 迭代器](https://help.weavy.ai/en/articles/12343281-iterators) | 按列表或 CSV 组织多份输入 | 先检查一行，再按行复制后续步骤，展开时不运行模型 |
 | [Weave 图片对比](https://help.weavy.ai/en/articles/14046860-compare-node)、[编辑工具](https://help.weavy.ai/en/articles/12268186-editing-tools) | 对比多个结果，使用配色和媒体编辑工具 | 滑动比较两张原图、传递所选版本、提取色号 |
-| [Magnific Spaces](https://www.freepik.com/ai/docs/introduction-to-spaces) | 从可修改的现成模板开始 | 四套可追加到当前画布的示例 |
+| [Magnific Spaces](https://www.freepik.com/ai/docs/introduction-to-spaces) | 从可修改的现成模板开始 | 九个可编辑、可删除的起步模板，支持将选区存入同一模板库 |
 | [n8n Switch](https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.switch/) | 按条件选择处理分支 | 支持手动 A/B 选择及按条件切换变量，运行时跳过未选中的分支 |
 | [ComfyUI 子图](https://docs.comfy.org/zh/interface/features/subgraph) | 组织、复用多步流程 | 选区折叠后推导接口，独立标签页编辑，支持重复调用和局部变量 |
-| [Unreal Engine 放置节点](https://dev.epicgames.com/documentation/unreal-engine/placing-nodes-in-unreal-engine?lang=en-US) | 从右键菜单搜索，根据当前上下文筛选节点 | 按十类浏览或直接搜索，拖线时依据输入和模型能力过滤，窄窗口逐级返回 |
+| [Unreal Engine 放置节点](https://dev.epicgames.com/documentation/unreal-engine/placing-nodes-in-unreal-engine?lang=en-US) | 从右键菜单搜索，根据当前上下文筛选节点 | 按用途浏览或搜索，拖线时依据端口类型与模型能力过滤，变量快捷入口固定在顶部。窄窗口逐级返回 |
 | [Unreal Engine 注释框](https://dev.epicgames.com/documentation/unreal-engine/comments-in-unreal-engine) | 选中后按 C 建框，拖动整组，缩放远看标题 | 节点按范围归组，可移动子框、调整尺寸、按组运行 |
 
 节点、SVG 连线与图标、手势处理、图求值、示例画面均为本项目编写。上述画布项目的源码、样式、图标、工作流及示例资源均未复制、打包或作为依赖引入。用户提及的蓝图仅作为操作习惯的参考。
