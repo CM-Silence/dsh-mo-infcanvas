@@ -55,7 +55,8 @@ test('only explicit, current, delayed owner confirmation unlocks the API and the
   assert.equal((await confirm({...body,version:'older'})).status,409);
   assert.equal((await confirm({...body,language:'bad'})).status,409);
   assert.equal((await confirm({...body,ticket:'invalid'})).status,409);
-  for (const [route,method] of [['catalog','GET'],['board','GET'],['board','PUT'],['upload','POST'],['file','GET'],
+  for (const [route,method] of [['catalog','GET'],['templates','GET'],['templates','POST'],
+    ['templates','PUT'],['templates','DELETE'],['board','GET'],['board','PUT'],['upload','POST'],['file','GET'],
     ['file','HEAD'],['optimize','POST'],['job','POST'],['job','GET'],['job','DELETE'],['assistant','GET'],
     ['assistant','POST'],['assistant','DELETE']]) {
     assert.equal((await api(route,method)).status,403,method+' '+route);
