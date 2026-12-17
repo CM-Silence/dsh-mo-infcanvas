@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { recipeBoard } from '../src/recipes.js';
 import {
   connectionIssue, createNode, emptyBoard, inputFor, inspect, modelForLink, modelPatch, planRun, readBoard, requestFor, uid
 } from '../lib/graph.js';
@@ -44,15 +45,15 @@ test('drag to create and templates prefer a compatible selection and never rewri
   assert.equal(chosen.presetId,'lock');
   assert.equal(editor.graph.invalid.size,0);
   editor.set({catalog:{...available,active:{image:onlyEdit,video:remote}}});
-  editor.template({width:1500,height:720});
-  const [,start,finish]=editor.board.nodes;
+  const template=recipeBoard('recipeImageVideo',key=>key,editor);
+  const [,start,finish]=template.nodes;
+  assert.equal(template.exec.length,2);
   assert.equal(start.model,edit.model);
   assert.equal(finish.model,video.model);
   assert.equal(editor.graph.issues.size,0);
   const previous=editor.board;
   editor.set({catalog:{...available,models:[onlyEdit,video]}});
-  editor.template({width:1500,height:720});
-  assert.equal(editor.state.toast.code,'noTemplate');
+  assert.throws(()=>recipeBoard('recipeImageVideo',key=>key,editor),{code:'noTemplate'});
   assert.equal(editor.board,previous);
 });
 

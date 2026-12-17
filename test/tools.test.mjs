@@ -35,6 +35,7 @@ function editorFor(t,data,api={}) {
 
 test('all tool roles are localized, round-trip through board JSON and expose consistent input pins',()=>{
   const graph=board(roles.map(r=>node(r)));
+  for(const n of graph.nodes) if(specFor(n).variable) n.variableId='missing-'+n.role;
   const round=readBoard(JSON.parse(JSON.stringify(graph)));
   const index=inspect(round,catalog);
   for(const n of round.nodes) {
@@ -326,7 +327,8 @@ test('box selection moves and copies overlapping, nested and empty frames once',
   assert.equal(editor.state.selectedFrames.length,3);
   assert.deepEqual(editor.board.frames,data.frames);
   editor.remove();
-  assert.equal(editor.objects.length,0);
+  assert.equal(editor.hasContent,false);
+  assert.deepEqual(editor.objects,[editor.board.entry]);
   editor.history();
-  assert.equal(editor.objects.length,5);
+  assert.equal(editor.objects.length,6);
 });

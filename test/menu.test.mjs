@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { nodeGroups, placeMenu, searchRows } from '../src/node-menu.js';
 import { createNode, MEDIA, TYPES } from '../lib/graph.js';
-import { roles } from '../lib/tools.js';
+import { roles,specFor } from '../lib/tools.js';
 import { messages } from '../src/locale.js';
 
 const catalog = {
@@ -21,10 +21,10 @@ function matches(n,side,kind,port=kind,count=0) {
 
 test('the menu categories expose every node once and remain searchable in all languages',()=>{
   const groups=nodeGroups({});
-  assert.deepEqual(groups.map(g=>g.key),['nodes','sources','processors','dataTools','math','numberCompare','logic','conditions','variables','localMedia']);
+  assert.deepEqual(groups.map(g=>g.key),['nodes','sources','processors','dataTools','math','numberCompare','logic','conditions','controlFlow','localMedia']);
   const rows=groups.flatMap(g=>g.rows);
   assert.deepEqual(rows.map(item=>item.key).sort(),[
-    ...MEDIA.map(k=>k+'Node'),...TYPES.map(k=>k+'Source'),'join','format',...roles
+    ...MEDIA.map(k=>k+'Node'),...TYPES.map(k=>k+'Source'),'join','format',...roles.filter(role=>!specFor({role}).variable)
   ].sort());
   for (const dictionary of Object.values(messages)) {
     const t=key=>dictionary[key];

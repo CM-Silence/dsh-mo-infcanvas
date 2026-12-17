@@ -3,6 +3,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { build } from 'esbuild';
 import { chromium } from 'playwright-core';
 import { fixture, imageModel, blockedModel, assetModel, png } from './fixture.mjs';
+import { checkControl } from './control-smoke.mjs';
 import { checkFlows } from './flows-smoke.mjs';
 import { checkTypes } from './typed-smoke.mjs';
 import { checkAgreement } from './agreement-smoke.mjs';
@@ -55,7 +56,8 @@ nav{padding:0 24px;height:46px;flex:none;display:flex;gap:35px;align-items:cente
 <script src="/host.js"></script><script src="/client.js"></script></body></html>`;
 
 const samples = makeSamples();
-const flowOnly=!!process.env.MI_FLOW_ONLY;
+const controlOnly=!!process.env.MI_CONTROL_ONLY;
+const flowOnly=!!process.env.MI_FLOW_ONLY || controlOnly;
 const f = await fixture({ samples, acknowledged:flowOnly, serve(req,res) {
   const assets = { '/': html, '/host.js': testHost.outputFiles[0].contents, '/client.js': client };
   if (!Object.hasOwn(assets, req.url)) return false;
@@ -127,10 +129,11 @@ try {
   if(!flowOnly) await checkAgreement({page,css,btn,shot});
   await css('.mi-welcome').waitFor();
   const frames = await drawSamples(page,samples);
-  if(!process.env.MI_MENU_ONLY) await checkFlows({page,f,css,btn,shot,point,drag,waitSave});
+  if(!process.env.MI_MENU_ONLY && !controlOnly) await checkFlows({page,f,css,btn,shot,point,drag,waitSave});
   if(!flowOnly) await checkMenu({page,css,shot,waitSave});
   if(!flowOnly && !process.env.MI_MENU_ONLY) await checkTypes({page,f,css,shot,point,drag,waitSave});
   if(!flowOnly && !process.env.MI_MENU_ONLY) await checkTools({page,f,samples,css,btn,shot,drag,point,waitSave});
+  if(controlOnly || !flowOnly && !process.env.MI_MENU_ONLY) await checkControl({page,f,css,btn,shot,point,drag,waitSave});
   assert.deepEqual(errors,[]);
   if(!flowOnly && !process.env.MI_TOOLS_ONLY && !process.env.MI_MENU_ONLY) await regression();
   async function regression() {
@@ -141,8 +144,11 @@ try {
     catch (error) { console.error(error.message); throw error; }
   };
   await shot('welcome');
-  await btn('图生视频模板').click();
-  assert.equal(await css('.mi-node').count(), 3);
+  await css('.mi-examples-open').click();
+  await css('[data-recipe=recipeImageVideo]').click();
+  await img.waitFor();
+  assert.equal(await css('.mi-wire[data-kind=exec]').count(),2);
+  assert.equal(await css('.mi-node:not(.mi-entry)').count(), 3);
   const upstream = '山谷里的清晨，蓝色薄雾，逆光。胶片质感，保留远山的轮廓。';
   await text.locator('textarea').fill(upstream);
   await verifyPins();
@@ -157,7 +163,7 @@ try {
   await shot('invalid');
   await choose(clip,assetModel);
   assert.equal(await css('.mi-wire.is-broken').count(),0);
-  assert.equal(await css('.mi-wire').count(),2);
+  assert.equal(await css('.mi-wire').count(),4);
   await checkSolid('image');
   await checkSolid('text');
   await img.locator('.mi-preset select').selectOption('fixed');
@@ -219,13 +225,13 @@ try {
   await css('.mi-stage').focus();
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Control+d');
-  assert.equal(await css('.mi-node').count(),6);
-  assert.equal(await css('.mi-wire').count(),4);
+  assert.equal(await css('.mi-node:not(.mi-entry)').count(),6);
+  assert.equal(await css('.mi-wire').count(),7);
   await page.keyboard.press('Control+z');
-  assert.equal(await css('.mi-node').count(),3);
+  assert.equal(await css('.mi-node:not(.mi-entry)').count(),3);
   await page.keyboard.press('Control+y');
   await page.keyboard.press('Delete');
-  assert.equal(await css('.mi-node').count(),3);
+  assert.equal(await css('.mi-node:not(.mi-entry)').count(),3);
   await css('.mi-stage').focus();
   await page.keyboard.press('Home');
   const scale = async () => parseInt(await css('.mi-percent').innerText(),10);
@@ -278,7 +284,7 @@ try {
   await img.locator('[data-input=text] textarea').focus();
   await page.keyboard.press('Control+a');
   await page.keyboard.press('Backspace');
-  assert.equal(await css('.mi-node').count(),3);
+  assert.equal(await css('.mi-node:not(.mi-entry)').count(),3);
   await img.locator('[data-input=text] textarea').fill('静谧的蓝色山谷');
   await waitSave();
   await page.evaluate(() => window.renderView('zh','session-2'));
@@ -557,10 +563,10 @@ try {
   await css('.mi-stage').evaluate(stage => stage.dispatchEvent(new ClipboardEvent('paste',{
     clipboardData:new DataTransfer(), bubbles:true, cancelable:true
   })));
-  assert.equal(await css('.mi-node').count(),8);
+  assert.equal(await css('.mi-node:not(.mi-entry)').count(),8);
   assert.equal(await css('.mi-wire').count(),4);
   await page.keyboard.press('Control+z');
-  assert.equal(await css('.mi-node').count(),4);
+  assert.equal(await css('.mi-node:not(.mi-entry)').count(),4);
   await waitSave();
 
   await page.evaluate(() => window.renderView('zh','test-1'));
@@ -574,7 +580,9 @@ try {
   await img.locator('.mi-generate').click();
   await Promise.race([started, page.waitForTimeout(4000).then(()=>{throw Error('Job not dispatched');})]);
   const ticket = await page.evaluate(()=>JSON.parse(sessionStorage.getItem('mo-infcanvas:job:test-1')));
-  assert.deepEqual(Object.keys(ticket).sort(),['id','job','revision']);
+  assert.deepEqual(Object.keys(ticket).sort(),['jobs','revision']);
+  assert.equal(ticket.jobs.length,1);
+  assert.deepEqual(Object.keys(ticket.jobs[0]).sort(),['id','job']);
   await page.reload();
   await css('.mi-stop').waitFor();
   release();
@@ -594,7 +602,7 @@ try {
   for (const lang of ['ja','es','fr','ru','pt','de','en','zh']) {
     await page.evaluate(language => window.renderView(language),lang);
     await page.waitForTimeout(85);
-    assert.equal(await css('.mi-node').count(),3);
+    assert.equal(await css('.mi-node:not(.mi-entry)').count(),3);
     assert.equal(await css('.mi-root').evaluate(el=> el.scrollWidth > el.clientWidth + 1),false);
     if (lang === 'de') await shot('de');
   }
@@ -628,11 +636,11 @@ try {
   bridge.catalog = catalog;
   await savedSettings('image');
   await clip.waitFor();
-  assert.equal(await css('.mi-node').count(),3);
+  assert.equal(await css('.mi-node:not(.mi-entry)').count(),3);
   f.services.delete('moAnythingMedia'); f.services.delete('moImageStatus');
   await page.reload(); await css('.mi-gate .mi-btn').waitFor();
   assert.match(await css('.mi-gate').innerText(), /dsh-mo-anything/);
-  assert.equal(await css('.mi-node').count(),0);
+  assert.equal(await css('.mi-node:not(.mi-entry)').count(),0);
   await shot('missing');
   assert.deepEqual(errors,[]);
   }

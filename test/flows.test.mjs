@@ -4,48 +4,13 @@ import { inspect, uid, readBoard, requestFor, makeCall } from '../lib/graph.js';
 import { enumEntries, textOutput } from '../lib/fields.js';
 import { isCall, startOf, returnOf, sheet } from '../lib/flows.js';
 import { compileWorkflow, inspectWorkflow } from '../lib/workflows.js';
-import { Editor } from '../src/editor.js';
+import { catalog, p, rect, setup, t, wire } from './workflow-fixture.mjs';
 import { changeInterface, makePort } from '../src/flow-editor.js';
 import { heightOf, socketPoint } from '../src/layout.js';
 
-const model={kind:'image',model:'Studio',providerId:'studio',canGenerate:true,
-  inputs:{text:{max:1},image:{local:true,max:3}},options:{light:{type:'enum',choices:['A','B']},
-  tone:{type:'enum',choices:['A','B']},n:{type:'number',min:0,max:100},detail:{type:'boolean'}}};
-const video={kind:'video',model:'Video',providerId:'video',inputs:{text:{max:1},video:{max:1,local:true},image:{max:2,local:true}},canGenerate:true};
-const audio={kind:'audio',model:'Music',providerId:'audio',inputs:{text:{max:1},audio:{max:1,local:true}},canGenerate:true};
-const catalog={models:[model,video,audio],presets:{},active:{}};
-const p={x:10,y:10},rect={width:1140,height:850},t=k=>k;
-const wire=(from,to,kind,port,out)=>({id:uid(),from:from.id,to:to.id,kind,port,...(out && {out})});
-function setup(test) {
-  const calls=[];
-  const api={
-    async save(board,revision) {readBoard(JSON.parse(JSON.stringify(board)));return {revision:revision+1};},
-    async start(job,data) {
-      calls.push(data);
-      return {state:'done',result:{model:data.model || 'chat',time:Date.now(),
-        ...(data.kind==='text'?{text:data.prompt.toUpperCase()}:{asset:'generated-'+calls.length+'.png'})}};
-    }
-  };
-  const e=new Editor(uid(),api);
-  e.set({catalog,gate:''});e.ready=true;
-  test.after(()=>{clearTimeout(e.timer);clearTimeout(e.toastTimer);});
-  const add=(role,kind='number',values={})=>e.add(kind,role,{x:e.board.nodes.length*310,y:0},null,values);
-  const set=(n,key,v)=>e.patch(n.id,{params:{...e.getNode(n.id).params,[key]:String(v)}});
-  const link=(a,b,port,kind=a.kind,out)=>e.link({id:a.id,kind,side:'out',port:out||kind},{id:b.id,kind,side:'in',port});
-  const fold=(...nodes)=>{
-    e.select(nodes.map(n=>n.id));
-    const flow=e.newFlow(rect,t,true);
-    assert.ok(flow,e.state.toast?.code);
-    return [flow,e.getNode(e.state.selected[0])];
-  };
-  const val=(n,out)=>textOutput(e.graph,n.id,out);
-  const req=n=>requestFor(e.getNode(n.id),e.graph);
-  return {e,add,set,link,fold,val,req,calls};
-}
-
 test('folding cuts exactly the boundary, deduplicates fan-out and preserves global and local variables',test=>{
-  const {e,add,set,link,fold,val}=setup(test);
-  const a=add('varNumber','number',{title:'rate'});set(a,'a',4);
+  const {e,declare,add,set,link,fold,val}=setup(test);
+  const rate=declare('number','rate','4'),a=e.addReader(rate.id,p);
   const b=add('sum'),c=add('multiply'),d=add('sum'),h=add('sum');
   set(b,'b',3);
   link(a,b,'a');link(b,c,'a');link(a,c,'b');link(c,d,'a');link(c,h,'b');
@@ -61,14 +26,14 @@ test('folding cuts exactly the boundary, deduplicates fan-out and preserves glob
   e.switchTab(flow.id);
   const view={x:302,y:184,z:.6};
   e.view(view);
-  const local=add('varNumber','number',{title:'rate'});set(local,'a',7);
-  const global=e.addReader('@'+a.id,p);
+  const local=declare('number','rate','7');
+  const global=e.addReader('@'+rate.id,p);
   const read=e.addReader(local.id,p);
   assert.equal(val(read),'7');
   assert.equal(val(global),'4');
   assert.equal(e.variables.length,2);
   e.switchTab();assert.equal(e.variables.length,1);
-  set(a,'a',9);
+  e.editVariable(rate.id,{...rate,value:'9'});
   assert.equal(val(d),'108');
   const doc=readBoard(JSON.parse(JSON.stringify(e.project)));
   e.switchTab(flow.id);
@@ -84,10 +49,11 @@ test('folding cuts exactly the boundary, deduplicates fan-out and preserves glob
 
 test('one reusable enum function drives separate Anything calls and rejects a different enum with the same options',test=>{
   const {e,add,set,link,fold,val,req}=setup(test);
-  const a=add('varNumber');set(a,'a',2);
+  const a=add('sum');set(a,'a',2);
   const gt=add('greater','boolean');set(gt,'b',3);link(a,gt,'a');
   const one=add('generate','image',{prompt:'one'});
-  const choice=e.add('enum','varEnum',p,{id:one.id,side:'in',kind:'enum',port:'option:light'});
+  const choice=e.add('enum','ifEnum',p,{id:one.id,side:'in',kind:'enum',port:'option:light'});
+  set(choice,'a','A');set(choice,'b','B');
   link(gt,choice,'condition');
   const [flow,call]=fold(gt,choice);
   const input=startOf(flow).ports[0],output=returnOf(flow).ports[0];
@@ -160,7 +126,7 @@ test('custom multi-port Start and Return support seven typed values, direct pass
 
 test('nested calls remain independent on export and append, with bounds on recursion and expansion',test=>{
   const {e,add,link,fold,val,set}=setup(test);
-  const a=add('varNumber');set(a,'a',5);
+  const a=add('sum');set(a,'a',5);
   const mid=add('sum');set(mid,'b',2);link(a,mid,'a');
   const dest=add('multiply');set(dest,'b',3);link(mid,dest,'a');
   const [f,call]=fold(mid);
@@ -204,29 +170,27 @@ test('nested calls remain independent on export and append, with bounds on recur
   assert.throws(()=>readBoard(huge),{code:'flowLimit'});
 });
 
-test('folding a variable preserves readers outside the selection, and an external variable read becomes a scoped dependency',test=>{
-  const {e,add,fold,link,set,val}=setup(test);
-  const rate=add('varNumber');set(rate,'a',7);
+test('folded readers keep global declarations independent of access nodes, including delete and undo',test=>{
+  const {e,add,fold,link,set,val,declare}=setup(test);
+  const rate=declare('number','number','7');
   const r=e.addReader(rate.id,p);
   const sum=add('sum');set(sum,'b',3);link(r,sum,'a');
   const [a,call]=fold(sum,r);
   const out=returnOf(a).ports[0].id;
   assert.equal(val(call,out),'10');
-  set(rate,'a',9);
+  assert.equal(a.nodes.find(n=>n.id===r.id).variableId,'@'+rate.id);
+  e.editVariable(rate.id,{...rate,value:'9'});
   assert.equal(val(call,out),'12');
-  link(call,rate,'a','number',out);
-  assert.equal(e.state.toast.code,'cycle');
-  assert.equal(val(call,out),'12');
-  const [b,c]=fold(rate);
-  assert.equal(val(call,out),'12');
-  e.switchTab(b.id);
-  set(rate,'a',14);
+  e.switchTab(a.id);
+  e.editVariable('@'+rate.id,{...rate,value:'14'});
   e.switchTab();
   assert.equal(val(call,out),'17');
   const another=e.addReader(rate.id,p);
   assert.equal(val(another),'14');
-  assert.equal(val(c,returnOf(b).ports[0].id),'14');
-  e.remove([rate.id]);
+  e.remove([another.id]);
+  assert.equal(val(call,out),'17');
+  e.history();
+  e.editVariable(rate.id,null);
   assert.equal(e.graph.issues.get(another.id),'missingVariable');
   assert.ok([...e.runtime.issues.values()].includes('missingVariable'));
   e.history();
@@ -301,8 +265,8 @@ test('validation refuses ports of a different type, recursive extraction and mal
 });
 
 test('assistant uses named call ports, privacy-safe signatures and verified output kinds without starting generation',test=>{
-  const {e,add,set,link,fold,calls}=setup(test);
-  const source=add('varNumber','number',{title:'Rate'});set(source,'a',8);
+  const {e,declare,add,set,link,fold,calls}=setup(test);
+  const source=e.addReader(declare('number','Rate','8').id,p);
   const plus=add('sum');set(plus,'b',1);link(source,plus,'a');
   const [flow]=fold(plus);
   const info=inspectWorkflow(e.project,catalog);
@@ -325,24 +289,24 @@ test('assistant uses named call ports, privacy-safe signatures and verified outp
 });
 
 test('cross-tab clipboard keeps global reads and does not expose local variables to another function',test=>{
-  const {e,add,set,val}=setup(test);
-  const a=add('varNumber','number',{title:'Quantity'});set(a,'a',56);
+  const {e,declare,val}=setup(test);
+  const a=declare('number','Quantity','56');
   const read=e.addReader(a.id,p);
   e.select([read.id]);e.copy();
   const f=e.newFlow(rect,t);
   assert.ok(e.paste());
   const local=e.getNode(e.state.selected[0]);
-  assert.equal(local.globalId,a.id);
+  assert.equal(local.variableId,'@'+a.id);
   assert.equal(val(local),'56');
   e.select([local.id]);e.copy();e.switchTab();
   assert.ok(e.paste());
   const back=e.getNode(e.state.selected[0]);
-  assert.equal(back.globalId,undefined);
+  assert.equal(back.variableId,a.id);
   assert.equal(val(back),'56');
-  e.patch(a.id,{title:'Amount'});
+  e.editVariable(a.id,{...a,title:'Amount'});
   e.switchTab(f.id);
   assert.equal(e.getNode(local.id).title,'Amount');
-  const privateVar=add('varNumber','number',{title:'Amount'});
+  const privateVar=declare('number','Amount','12');
   const privateRead=e.addReader(privateVar.id,p);
   e.select([privateRead.id]);e.copy();
   e.newFlow(rect,t);
@@ -394,8 +358,8 @@ test('removing a typed output clears its implicit converter, invalidates consume
 });
 
 test('global changes and deletion invalidate both previews and live calls, including nested calls',async test=>{
-  const {e,add,fold,link,set}=setup(test);
-  const text=add('varText','text',{title:'Season'});set(text,'a','spring');
+  const {e,declare,add,fold,link}=setup(test);
+  const text=declare('text','Season','spring');
   const reader=e.addReader(text.id,p);
   const img=add('generate','image');link(reader,img,'text');
   const [flow,a]=fold(reader,img);
@@ -408,13 +372,13 @@ test('global changes and deletion invalidate both previews and live calls, inclu
   e.switchTab();
   await e.run([last.id]);
   assert.deepEqual(e.check([last.id]),[last.id]);
-  set(text,'a','summer');
+  e.editVariable(text.id,{...text,value:'summer'});
   assert.equal(e.getNode(last.id).dirty,true);
   e.switchTab(flow.id);
   assert.equal(e.getNode(img.id).dirty,true);
   e.switchTab();e.history();
   assert.equal(e.getNode(last.id).dirty,false);
-  e.remove([text.id]);
+  e.editVariable(text.id,null);
   assert.equal(e.getNode(last.id).dirty,true);
   assert.equal(e.getNode(call.id).cache[0].dirty,true);
   assert.deepEqual(e.check([last.id]),[]);
@@ -424,10 +388,10 @@ test('global changes and deletion invalidate both previews and live calls, inclu
 });
 
 test('exporting same-name local and global values keeps both distinct on a standalone board',test=>{
-  const {e,add,set}=setup(test);
-  const global=add('varNumber','number',{title:'Rate'});set(global,'a',6);
+  const {e,declare}=setup(test);
+  const global=declare('number','Rate','6');
   e.newFlow(rect,t);
-  const local=add('varNumber','number',{title:'Rate'});set(local,'a',8);
+  const local=declare('number','Rate','8');
   const x=e.addReader('@'+global.id,p),y=e.addReader(local.id,p);
   e.select([x.id,y.id]);
   const doc=e.exportSelection(),index=inspect(readBoard(doc),catalog);
@@ -441,7 +405,7 @@ test('calls skip disconnected experiments and inactive generators, then discard 
   const input=add('source','text',{prompt:'autumn'});
   const writer=add('writeText','text');set(writer,'instruction','write');link(input,writer,'text');
   const unused=add('generate','image',{model:'absent',prompt:'unused'});
-  const gate=add('varText','text',{conditional:true});
+  const gate=add('ifText','text');
   set(gate,'a','summer');set(gate,'condition',true);link(writer,gate,'b');
   const target=add('generate','image');link(gate,target,'text');
   const [flow,call]=fold(writer,unused,gate);
