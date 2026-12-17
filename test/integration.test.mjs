@@ -9,8 +9,8 @@ import { compileWorkflow } from '../lib/workflows.js';
 test('installed Anything and InfCanvas share credentials, capabilities, generation, private files and DSH AI', async t => {
   const f = await fixture({acknowledged:true});
   t.after(f.close);
-  const api = (endpoint, method = 'GET', value, headers = {}, session = 'example') =>
-    fetch(f.origin + '/api/mo-infcanvas/' + endpoint + (endpoint.includes('?') ? '&' : '?') + 'session=' + session, {
+  const api = async (endpoint, method = 'GET', value, headers = {}, project = 'example') =>
+    fetch(f.origin + '/api/mo-infcanvas/' + endpoint + (endpoint.includes('?') ? '&' : '?') + 'workflow=' + (await f.project(project)).id, {
       method, headers: { 'x-mo-infcanvas': '1', 'content-type': 'application/json', ...headers },
       body: Buffer.isBuffer(value) ? value : JSON.stringify(value)
     });
@@ -36,7 +36,7 @@ test('installed Anything and InfCanvas share credentials, capabilities, generati
   const bridge = f.services.get('moAnythingMedia');
   assert.equal(bridge.contract, 1);
   assert.ok(f.routes.filter(r => r.path.startsWith('/api/mo-infcanvas/')).every(r => r.auth === 'required'));
-  await t.test('owner, origin, prerequisite, sessions, revision conflicts', async () => {
+  await t.test('owner, origin, prerequisite, projects, revision conflicts', async () => {
     assert.equal((await api('catalog', 'GET', undefined, { 'x-peer': 'none' })).status, 401);
     assert.equal((await api('catalog', 'GET', undefined, { 'x-peer': 'guest' })).status, 403);
     assert.equal((await api('catalog', 'GET', undefined, { origin: 'https://bad.invalid' })).status, 403);
@@ -101,7 +101,7 @@ test('installed Anything and InfCanvas share credentials, capabilities, generati
     assert.equal(f.messages.length,n+1);
   });
 
-  await t.test('audio uploads stay within their own session and reject unrecognized content',async()=>{
+  await t.test('audio uploads stay within their own project and reject unrecognized content',async()=>{
     const blob=Buffer.from('RIFF0000WAVEfmt test');
     const wav=await json('upload?kind=audio','POST',blob);
     assert.match(wav.asset,/^ref-.*\.wav$/);

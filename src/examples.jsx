@@ -8,7 +8,7 @@ const labelKey=name=>name==='variable'?'variables':name;
 import { Button, Icon } from './icons.jsx';
 
 // Only metadata is fetched for browsing. Materialize references in the
-// destination session when the user actually opens a template.
+// destination project when the user actually opens a template.
 function useTemplates({editor,language}) {
   const [library,setLibrary]=React.useState();
   const [error,setError]=React.useState('');

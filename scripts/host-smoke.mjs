@@ -10,6 +10,7 @@ import { fixture, imageModel } from './fixture.mjs';
 import { drawSamples, makeSamples } from './samples.mjs';
 import assert from 'node:assert/strict';
 import { hostAgreement } from './agreement-smoke.mjs';
+import { checkAnythingSettings } from './anything-settings-smoke.mjs';
 
 const [cli, anything, canvas] = process.argv.slice(2,5).map(p => path.resolve(p));
 const mode = process.argv[5];
@@ -20,8 +21,10 @@ const linked = mode === '--linked';
 const skin = process.env.MI_SKIN === '1';
 const baseline = (legacy || upgrade) && path.resolve(process.argv[6]);
 assert.ok(cli && anything && canvas, 'Pass dsh/lib/bin.js followed by both local tarballs.');
-await mkdir('.tmp-checks', { recursive: true });
+const output=process.env.MI_SHOTS || '.tmp-checks';
+await mkdir(output, { recursive: true });
 let textCalls = 0, toolRequests = 0;
+const conversations=[];
 const toolResults = [];
 const buildRequest = '请搭建从文本生图再到视频的工作流';
 const recipe = {title:'从山谷到短片',frame:true,nodes:[
@@ -38,6 +41,7 @@ const f = await fixture({ samples, async serve(req,res) {
   const latest = body.messages.findLast(m=>m.role==='user');
   const workflow = JSON.stringify(latest || '').includes(buildRequest);
   const names = (body.tools || []).map(t=>t.function?.name).filter(n=>n?.startsWith('mo_canvas_'));
+  conversations.push({names,body});
   textCalls++;
   res.writeHead(200, { 'Content-Type':'text/event-stream', 'Cache-Control':'no-cache' });
   function send(delta, finish_reason = null) {
@@ -63,7 +67,8 @@ const cwd = path.join(f.home,'project');
 await mkdir(cwd);
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) =>
   /^(path|pathext|systemdrive|systemroot|windir|appdata|localappdata|userprofile|temp|tmp|home|comspec|programfiles.*|commonprogramfiles.*|pnpm_home|node_extra_ca_certs|lang)$/i.test(k)));
-Object.assign(env, { DSH_HOME: f.home, INFCANVAS_TEST_KEY:'local-key', NO_PROXY:'127.0.0.1,localhost', NO_COLOR:'1' });
+// Emulate a host without a display so the real DSH directory browser is testable headlessly.
+Object.assign(env, { SSH_TTY:'fixture-headless', DSH_HOME: f.home, INFCANVAS_TEST_KEY:'local-key', NO_PROXY:'127.0.0.1,localhost', NO_COLOR:'1' });
 // Launch the Desktop CLI in the same Node mode as its shipped Windows dsh.cmd.
 // Direct process handles let the fixture stop just the isolated host it started.
 const desktop = path.basename(cli).toLowerCase() === 'dsh.cmd';
@@ -81,7 +86,7 @@ function run(...args) {
 const redact = s => s.replace(/https?:\/\/[^\s]+/g,'[local url]').slice(-1300);
 let host, browser, page;
 const snapshot = async name => {
-  await page.screenshot({ path: '.tmp-checks/' + name + '.png',animations:'disabled' });
+  await page.screenshot({ path: output+'/' + name + '.png',animations:'disabled' });
 };
 try {
   async function install(...packages) {
@@ -155,6 +160,7 @@ ${missing ? '' : `- id: dsh-mo-anything
   if (await welcome.isVisible()) await exact('继续').click();
   await prompt.waitFor({ timeout: 30000 });
   await snapshot('host-workspace');
+  if(process.env.MI_CANVAS_SETTINGS==='1') await checkAnythingSettings({page,snapshot,f});
   await prompt.click();
   await page.keyboard.insertText('山谷的黎明');
   await page.keyboard.press('Enter');
@@ -163,6 +169,9 @@ ${missing ? '' : `- id: dsh-mo-anything
   const chatTab = await exact('对话').boundingBox();
   const canvasTab = await exact('InfCanvas').boundingBox();
   assert.ok(canvasTab.x > chatTab.x + chatTab.width && canvasTab.x - chatTab.x - chatTab.width <= 45);
+  const native=css('[data-composer-input]');
+  await native.click();
+  await page.keyboard.insertText('主聊天输入草稿');
   await exact('InfCanvas').click();
   if (missing || legacy) {
     await css('.mi-gate .mi-btn').waitFor();
@@ -175,6 +184,19 @@ ${missing ? '' : `- id: dsh-mo-anything
 
   async function checkCanvas() {
     await hostAgreement(page,snapshot);
+    await css('.mi-projects').waitFor();
+    assert.ok(!await native.isVisible());
+    await css('[aria-label="新建工作流"]').click();
+    const form=css('.mi-project-form');
+    await form.locator('input').first().fill('画布示例');
+    assert.ok(await form.locator('[type=submit]').isDisabled());
+    await form.locator('input').last().fill(cwd);
+    await form.locator('[aria-label="浏览目录"]').click();
+    await form.locator('.mi-browser').waitFor();
+    await form.locator('[aria-label="选择此目录"]').click();
+    assert.equal(await form.locator('input').last().inputValue(),cwd);
+    await snapshot('host-project');
+    await form.locator('[type=submit]').click();
     await css('.mi-welcome').waitFor();
     await drawSamples(page,samples);
     await snapshot('host-welcome');
@@ -233,109 +255,44 @@ ${missing ? '' : `- id: dsh-mo-anything
     await css('.mi-save.saved').waitFor();
     console.log('DSH inline operands, checkbox and drag-to-add conversion passed.');
     await css('.mi-toggle-input').waitFor();
-    const composer = css('[data-mi-composer] [data-composer-input]');
-    assert.ok(!await composer.isVisible());
+    const composer=css('.mi-chat-input textarea');
     await css('.mi-toggle-input').click();
     await composer.waitFor();
-    assert.ok(!await css('[data-mi-composer] [data-mo-media-seat]').isVisible());
-    assert.ok(await css('[data-mi-composer] [data-slot="conversation.input.model"] button').isVisible());
-    if (skin) await css('[data-mi-composer] [data-slot="conversation.input.model"] .cmes-trigger').waitFor();
+    assert.ok(!await native.isVisible());
     await snapshot('host-assistant');
-    const picker = css('[data-mi-composer] [data-slot="conversation.input.model"] button');
-    await picker.click();
-    await page.waitForTimeout(160);
-    await snapshot(skin ? 'host-picker-skin' : 'host-picker');
-    await page.keyboard.press('Escape');
-    const coating = await page.addStyleTag({content:'[data-composer-card]{background-color:rgb(48,49,60)!important;border-radius:21px!important}'});
-    await page.waitForFunction(()=>document.querySelector('[data-mi-composer]')?.style.getPropertyValue('--mi-radius') === '21px');
-    await composer.click();
-    await page.keyboard.insertText('画布助手试用');
-    await page.keyboard.press('Enter');
-    await css('.mi-mini').waitFor();
-    await css('.mi-mini [data-chat-flow]').waitFor();
-    await css('.mi-mini').getByText('画布助手试用', {exact:false}).first().waitFor();
-    await page.waitForTimeout(600);
-    assert.equal(await css('.mi-mini').evaluate(el=>getComputedStyle(el).borderTopLeftRadius),'21px');
-    assert.equal(await css('[data-mi-composer]').evaluate(el=>el.style.getPropertyValue('--mi-panel')),'rgb(48, 49, 60)');
-    await coating.evaluate(el=>el.remove());
-    await page.waitForTimeout(125);
+    await composer.fill('画布助手试用');
+    await composer.press('Enter');
+    await css('.mi-answer').getByText('山谷的黎明').or(css('.mi-answer').filter({hasText:'山谷的黎明'})).first().waitFor();
+    assert.ok(!JSON.stringify(conversations.at(-1).body.messages).includes('主聊天输入草稿'));
+    assert.deepEqual(conversations.at(-1).body.messages.filter(m=>m.role==='user').map(m=>m.content),['画布助手试用']);
+    assert.equal(conversations.at(-1).names.length,4);
+    assert.ok(conversations.slice(0,-1).every(entry=>!entry.names.length));
     await snapshot(skin ? 'host-chat-skin' : 'host-chat');
     for (const width of [1010,780,492,365,270,220]) {
-      const narrow = await page.addStyleTag({content:'[data-mi-view]{width:'+width+'px!important;max-width:'+width+'px!important;min-width:0!important;flex:1 1 auto!important}'});
+      const narrow=await page.addStyleTag({content:'[data-mi-view]{width:'+width+'px!important;max-width:'+width+'px!important;min-width:0!important;flex:1 1 auto!important}'});
       await page.waitForTimeout(165);
-      const sizes = await css('[data-mi-workspace]').evaluate(el=>{
-        const bounds = el.getBoundingClientRect();
-        const within = selector => {
-          const c=el.querySelector(selector);
-          if (!c) return null;
-          const {left,right,top,bottom}=c.getBoundingClientRect();
-          return [left-bounds.left,right-bounds.left,top-bounds.top,bottom-bounds.top].map(Math.round);
-        };
+      const geometry=await css('[data-mi-workspace]').evaluate(el=>{
+        const bounds=el.getBoundingClientRect();
         const pane=el.closest('[data-mi-view]');
-        return { w:bounds.width, h:bounds.height, viewport:pane.clientWidth, extent:pane.scrollWidth, rail:pane.offsetHeight-pane.clientHeight, scroll:getComputedStyle(pane).overflowX,
-          zoom:within('.mi-zoom'),card:within('[data-composer-card]'),chat:within('.mi-mini'),input:within('.mi-toggle-input'),
-          model:within('[data-slot="conversation.input.model"] button'),
-          send:within('[data-composer-card] div:has(> div > [data-slot="conversation.input.model"]) > button[aria-busy]'),
-          clip:el.querySelector('.mi-chat-scroll').scrollWidth-el.querySelector('.mi-chat-scroll').clientWidth };
+        const chat=el.querySelector('.mi-mini').getBoundingClientRect();
+        const text=el.querySelector('.mi-chat-scroll');
+        return {width:bounds.width,viewport:pane.clientWidth,extent:pane.scrollWidth,
+          inside:chat.left>=bounds.left-1 && chat.right<=bounds.right+1 && chat.bottom<=bounds.bottom+1,
+          clip:text.scrollWidth-text.clientWidth};
       });
-      assert.ok(Math.abs(sizes.viewport-width)<6,JSON.stringify(sizes));
-      assert.ok(Math.abs(sizes.w-Math.max(480,width))<6,JSON.stringify(sizes));
-      assert.equal(sizes.extent > sizes.viewport,width<480,JSON.stringify(sizes));
-      if (width<480) {
-        assert.equal(sizes.scroll,'auto');
-        assert.ok(sizes.rail>=8,JSON.stringify(sizes));
-      } else assert.ok(sizes.rail<4);
-      await snapshot('host-chat-'+width);
-      if (width===220) {
-        const clipped=await css('.mi-mini').evaluate(root=>{
-          const bounds=root.getBoundingClientRect();
-          return [...root.querySelectorAll('[data-turn-tail] button, [data-turn-tail] [data-clock] > span')]
-            .filter(el=>{
-              const rect=el.getBoundingClientRect();
-              return rect.width && (rect.left<bounds.left || rect.right>bounds.right);
-            }).map(el=>el.ariaLabel || el.className);
-        });
-        assert.deepEqual(clipped,[]);
+      assert.ok(Math.abs(geometry.viewport-width)<6,JSON.stringify(geometry));
+      assert.ok(Math.abs(geometry.width-Math.max(480,width))<6,JSON.stringify(geometry));
+      assert.equal(geometry.extent>geometry.viewport,width<480,JSON.stringify(geometry));
+      assert.ok(geometry.inside && geometry.clip<=1,JSON.stringify(geometry));
+      if(width===220) {
         const pane=css('[data-mi-view]');
         await pane.evaluate(el=>{el.scrollLeft=el.scrollWidth;});
         assert.ok(await pane.evaluate(el=>el.scrollLeft>200));
-        const viewport=await pane.boundingBox();
-        const button=await picker.boundingBox();
-        assert.ok(button.x>=viewport.x && button.x+button.width<=viewport.x+viewport.width);
-        await snapshot('host-scroll-right');
-        await picker.click();
-        await page.waitForTimeout(160);
-        await snapshot(skin ? 'host-narrow-selector' : 'host-narrow-picker');
-        await page.keyboard.press('Escape');
       }
-      for (const item of ['zoom','card','chat','input','model','send']) {
-        const [l,r,top,bottom]=sizes[item];
-        assert.ok(l>=-1 && r<=sizes.w+1 && r>l && top>=0 && bottom<=sizes.h+1, item+' at '+width);
-      }
-      assert.ok(sizes.card[3] < sizes.zoom[2] || sizes.card[0] > sizes.zoom[1], 'zoom visible at '+width);
-      assert.ok(sizes.chat[3] < sizes.card[2] && sizes.chat[3]-sizes.chat[2] >= 180);
-      assert.ok(sizes.clip<=1);
+      await snapshot('host-chat-'+width);
       await narrow.evaluate(el=>el.remove());
-      await page.waitForFunction(()=>document.querySelector('[data-mi-view]').scrollLeft===0);
     }
-    const small = await page.addStyleTag({content:'[data-mi-view]{max-width:240px!important;height:350px!important;flex:none!important}'});
-    await css('.mi-mini').waitFor();
-    await composer.waitFor({state:'hidden'});
-    assert.ok((await css('.mi-mini').boundingBox()).height>=145);
-    await css('.mi-toggle-input').click();
-    await composer.waitFor();
-    assert.ok(!await css('.mi-mini').isVisible());
-    await css('.mi-toggle-chat').click();
-    await composer.waitFor({state:'hidden'});
-    await small.evaluate(el=>el.remove());
-    await composer.waitFor();
-    await css('.mi-toggle-input').click();
-    assert.ok(await css('.mi-mini').isVisible());
-    await css('.mi-toggle-chat').click();
-    await css('.mi-mini').waitFor({state:'hidden'});
-    await css('.mi-toggle-input').click();
-    await composer.click();
-    await page.keyboard.insertText(buildRequest);
+    await composer.fill(buildRequest);
     await page.keyboard.press('Enter');
     await css('.mi-plan').waitFor({timeout:16000});
     await css('.mi-mini').getByText('节点草案已备好', {exact:false}).first().waitFor();
@@ -351,16 +308,8 @@ ${missing ? '' : `- id: dsh-mo-anything
     assert.equal(tools.nodes[0].role,'table');
     assert.ok(tools.nodes[0].fields.find(x=>x.port==='row').wire);
     assert.equal(result.ok,true);
-    const processRow=page.locator('.mi-mini [data-turn-process][data-turn-process-tool-calls="5"]').last();
-    await processRow.waitFor({state:'attached'});
-    const details=processRow;
-    await details.click();
-    assert.equal(await details.getAttribute('aria-expanded'),'true');
-    await page.waitForTimeout(340);
-    await snapshot('host-tool-steps');
-    await details.click();
-    assert.equal(await details.getAttribute('aria-expanded'),'false');
     assert.equal(f.calls.length,0);
+    assert.ok(JSON.stringify(conversations.at(-1).body.messages).includes('画布助手试用'));
     assert.equal(await page.locator('.mi-node:not(.mi-entry)').count(),0);
     await css('.mi-plan summary').click();
     await snapshot('host-draft');
@@ -440,6 +389,12 @@ ${missing ? '' : `- id: dsh-mo-anything
     await css('.mi-toast').waitFor({state:'hidden'});
     await css('.mi-save.saved').waitFor();
     await snapshot('host-generated');
+    if(process.env.MI_CANVAS_SETTINGS==='1') {
+      await css('.mi-node[data-kind=image][data-role=generate] .mi-cap-button').click();
+      await css('.mi-dialog-modelFeatures').getByText('局部重绘',{exact:true}).first().waitFor();
+      await snapshot('host-model-features');
+      await page.keyboard.press('Escape');
+    }
     assert.equal(f.calls.length,2);
     // A model switch must change the existing connection state, including its color.
     const selectVideo = async model => {
@@ -493,7 +448,8 @@ ${missing ? '' : `- id: dsh-mo-anything
     await css('.mi-toolbar .mi-actions .mi-primary').click();
     await css('.mi-dialog-run li').waitFor();
     assert.equal(await page.locator('.mi-dialog-run li').count(),1);
-    assert.match(await css('.mi-dialog-run li').innerText(),/子工作流.*gpt-image-1/);
+    const stepText=await css('.mi-dialog-run li').innerText();
+    assert.ok(stepText.includes('子工作流') && stepText.includes(imageModel),stepText);
     await css('.mi-dialog-run footer button').click();
     assert.equal(f.calls.length,2);
     await css('.mi-node[data-role=call] .mi-head strong').dblclick();
@@ -553,63 +509,51 @@ ${missing ? '' : `- id: dsh-mo-anything
     await css('.mi-save.saved').waitFor();
     assert.equal(f.calls.length,2);
     await css('.mi-toggle-input').click();
-    await composer.click();
-    await page.keyboard.insertText('保留在同一会话的草稿');
-    await css('.mi-toggle-chat').click();
-    await css('.mi-mini [data-chat-flow]').waitFor();
+    await composer.fill('画布独立草稿');
     await page.locator('.mi-toolbar').getByRole('button',{name:'更多操作',exact:true}).click();
     await page.locator('.mi-menu-more .mi-menu-row').filter({hasText:'查看用户协议'}).click();
-    const terms = css('dialog.mi-terms[open]');
+    const terms=css('dialog.mi-terms[open]');
     await terms.waitFor();
     assert.ok(!await composer.isVisible() && !await css('.mi-mini').isVisible());
-    assert.ok(!await css('.mi-launcher').isVisible());
     await page.keyboard.press('Escape');
     await terms.waitFor({state:'detached'});
-    await css('.mi-assist[data-open=false][data-chat=false] .mi-toggle-input').click();
-    assert.match(await composer.innerText(),/同一会话的草稿/);
-    await css('.mi-toggle-chat').click();
-    await css('.mi-mini [data-chat-flow]').waitFor();
+    assert.equal(await composer.inputValue(),'画布独立草稿');
     await exact('对话').click();
     await css('.mi-stage').waitFor({state:'hidden'});
-    await css('[data-composer-seat] [data-mo-media-seat]').waitFor();
-    const original = css('[data-composer-input]');
-    await original.waitFor();
-    assert.match(await original.innerText(),/同一会话的草稿/);
-    await original.click();
+    await native.waitFor();
+    assert.match(await native.innerText(),/主聊天输入草稿/);
+    assert.doesNotMatch(await native.innerText(),/画布独立草稿/);
+    await native.click();
     await page.keyboard.press('Control+End');
     await page.keyboard.insertText('已恢复');
-    assert.match(await original.innerText(),/已恢复/);
+    assert.match(await native.innerText(),/已恢复/);
     await exact('InfCanvas').click();
     await css('.mi-node video').waitFor();
     await css('.mi-toggle-input').click();
-    assert.match(await composer.innerText(),/已恢复/);
-    await css('.mi-toggle-input').click();
-    const expandButton=css('.mi-actions button:has(svg):nth-last-child(2)');
-    await expandButton.click();
-    await css('[data-mi-expanded]').waitFor();
-    await page.waitForTimeout(240);
-    await snapshot('host-fullscreen');
-    const full=await css('.mi-root').boundingBox();
-    assert.ok(full.x<2 && full.y<2 && full.width>=1535 && full.height>=950,JSON.stringify(full));
-    await page.keyboard.press('Escape');
-    await css('[data-mi-expanded]').waitFor({state:'detached'});
-    // Closing a transcript must not detach the host's only draft writer.
-    await css('.mi-toggle-input').click();
-    await css('.mi-toggle-chat').click();
-    await css('.mi-mini [data-chat-flow]').waitFor();
-    await css('.mi-chat-title button').click();
+    assert.equal(await composer.inputValue(),'画布独立草稿');
+    await composer.press('Escape');
     await css('.mi-mini').waitFor({state:'detached'});
-    await composer.click();
-    await page.keyboard.press('Control+End');
-    await page.keyboard.insertText('收起后仍要保存');
-    assert.match(await composer.innerText(),/收起后仍要保存/);
-    await page.waitForFunction(() => Object.keys(localStorage).some(k => k.startsWith('dsh.conversation.') &&
-      localStorage.getItem(k).includes('收起后仍要保存')), null,{ timeout: 4500 });
+    await css('.mi-actions button:has(svg):nth-last-child(2)').click();
+    await css('.mi-expanded').waitFor();
+    await snapshot('host-fullscreen');
+    const full=await css('.mi-expanded').boundingBox();
+    assert.ok(full.x<2 && full.y<2 && full.width>=1535 && full.height>=950,JSON.stringify(full));
+    await css('.mi-stage').focus();
+    await page.keyboard.press('Escape');
+    await css('.mi-expanded').waitFor({state:'detached'});
+    await css('.mi-show-resources').click();
+    await css('.mi-resource-row').waitFor();
+    assert.ok(await page.locator('.mi-resource-row').count()>=3);
+    await snapshot('host-resources');
+    await page.keyboard.press('Escape');
     await page.reload({waitUntil:'domcontentloaded'});
     await css('.mi-stage').waitFor({timeout:18000});
     await css('.mi-toggle-input').click();
-    await composer.waitFor();
-    assert.match(await composer.innerText(),/收起后仍要保存/);
+    await css('.mi-mini').getByText('画布助手试用',{exact:true}).waitFor();
+    assert.doesNotMatch(await css('.mi-chat-scroll').innerText(),/主聊天输入草稿/);
+    await exact('对话').click();
+    await native.waitFor();
+    assert.match(await native.innerText(),/已恢复/);
     console.log('Real DSH tab placement, locale, owner services, prompt rewrite, generation, video decode and tab return passed.',textCalls,'local LLM calls.');
   }
 } catch (error) {

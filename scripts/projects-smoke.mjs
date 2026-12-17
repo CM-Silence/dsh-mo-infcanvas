@@ -1,0 +1,307 @@
+import assert from 'node:assert/strict';
+import path from 'node:path';
+import { deep } from '../test/deep-fixture.mjs';
+import {mkdir, readFile, stat, writeFile} from 'node:fs/promises';
+import {imageModel} from './fixture.mjs';
+import {createNode,emptyBoard,uid,modelPatch} from '../lib/graph.js';
+import {makeSamples} from './samples.mjs';
+
+// All directories below are children of the fixture's unique temporary root.
+export async function checkProjects({page,f,css,btn,shot,waitSave}) {
+  const title='山谷分镜',dir=path.join(f.home,title);
+  const other='独立画布',otherDir=path.join(f.home,other);
+  const navigator=css('.mi-projects');
+  const form=css('.mi-project-form');
+  const submit=form.locator('[type=submit]');
+  const open=async name=>{
+    await css('.mi-project-path').filter({hasText:name}).click();
+    await css('.mi-project-switch').filter({hasText:name}).waitFor();
+  };
+  const back=async()=>{
+    await css('.mi-project-switch').click();
+    await navigator.waitFor();
+  };
+  const create=async(name,browse)=>{
+    await btn('新建工作流').click();
+    await form.locator('input').first().fill(name);
+    assert.ok(await submit.isDisabled());
+    if(browse) await btn('浏览目录').click();
+    else await form.locator('input').last().fill(f.home);
+    assert.equal(await form.locator('code').innerText(),path.join(f.home,name));
+    if(browse) await shot('projects-create');
+    await submit.click();
+    await css('.mi-welcome').waitFor();
+  };
+  await css('.mi-project-empty').waitFor();
+  assert.equal((await f.backend.projects.list()).items.length,0);
+  await create(title,true);
+  const first=await page.evaluate(()=>localStorage.getItem('mo-infcanvas.active'));
+  const file=name=>readFile(path.join(dir,name),'utf8').then(JSON.parse);
+  assert.equal((await file('infcanvas.project.json')).id,first);
+  await css('.mi-toggle-input').click();
+  const chat=css('.mi-chat-input textarea');
+  await chat.fill('这是山谷项目独有的对话');
+  await btn('发送').click();
+  await css('.mi-answer').filter({hasText:'Edited prompt'}).waitFor();
+  assert.equal((await file('assistant.json')).turns.length,1);
+  const thread=(await file('assistant.json')).id;
+  await shot('projects-chat');
+  await page.evaluate(()=>window.renderSession('unrelated-chat'));
+  await css('.mi-project-switch').filter({hasText:title}).waitFor();
+  await css('.mi-toggle-input').click();
+  await css('.mi-question').filter({hasText:'山谷项目独有'}).waitFor();
+  await chat.press('Escape');
+  await back();
+  await create(other,false);
+  await css('.mi-toggle-input').click();
+  await chat.fill('第二个工作流');
+  await btn('发送').click();
+  await css('.mi-answer').filter({hasText:'Edited prompt'}).waitFor();
+  assert.equal(await css('.mi-question').count(),1);
+  assert.doesNotMatch(JSON.stringify(f.messages.at(-1).messages),/山谷项目独有/);
+  assert.notEqual(f.messages.at(-1).sessionId,thread);
+  await btn('清空助手对话').click();
+  await btn('删除',css('.mi-chat-note')).click();
+  await css('.mi-question').waitFor({state:'detached'});
+  assert.equal((await file('assistant.json')).turns.length,1);
+  await chat.press('Escape');
+  await back();
+  await css('.mi-project-row').nth(1).waitFor();
+  await shot('projects-list');
+  const row=css('.mi-project-row').filter({hasText:other});
+  await btn('移入回收站',row).click();
+  assert.equal(await form.locator('code').innerText(),otherDir);
+  await submit.click();
+  await btn('回收站').click();
+  await row.waitFor();
+  assert.ok((await stat(otherDir)).isDirectory());
+  assert.match(await row.innerText(),/自动删除时间/);
+  await shot('projects-trash');
+  await btn('恢复',row).click();
+  await btn('移入回收站',row).click();
+  await submit.click();
+  await btn('回收站').click();
+  await btn('永久删除项目目录',row).click();
+  await btn('取消',form).click();
+  assert.ok((await stat(otherDir)).isDirectory());
+  await btn('永久删除项目目录',row).click();
+  await submit.click();
+  await css('.mi-project-empty').waitFor();
+  await assert.rejects(stat(otherDir),{code:'ENOENT'});
+  await btn('工作流列表').click();
+  await open(title);
+  assert.equal(await page.evaluate(()=>localStorage.getItem('mo-infcanvas.active')),first);
+  console.log('Project UI passed. Required location, separate chats, DSH switch, recycle, restore, cancel and purge.');
+
+  const savedLLM=f.services.get('llm');
+  let generated=0;
+  const expected=n=>'第 '+n+' 幅分镜。'+(n===1?'山谷与远山。'.repeat(40):'光影');
+  f.services.set('llm',{async prepareCall(config) {
+    return {config,async *stream(){
+      yield {type:'block-end',index:0,block:{type:'text',text:expected(++generated)}};
+      yield {type:'finish',reason:{kind:'stop'}};
+    }};
+  }});
+  const writer=css('.mi-node[data-role=writeText]');
+  const versions=writer.locator('.mi-versions');
+  const version=async (n,total=14)=>{
+    await versions.getByText('V'+n+' / '+total,{exact:true}).waitFor();
+    assert.equal(await writer.locator('.mi-text-result textarea').inputValue(),expected(n));
+  };
+  await css('.mi-palette .mi-add').click();
+  await css('.mi-menu-add input').fill('AI 写作');
+  await css('.mi-menu-add .mi-menu-row').filter({hasText:'AI 写作'}).first().click();
+  await writer.locator('[data-param="text"]').fill('分镜测试');
+  for(let i=1;i<=14;i++) {
+    await writer.locator('.mi-generate').click();
+    await css('.mi-dialog-run .mi-primary').click();
+    await version(i,i);
+    await waitSave();
+  }
+  f.services.set('llm',savedLLM);
+  assert.equal((await file('board.json')).board.nodes[0].results.length,12);
+  await btn('上一版',writer).click();
+  await version(13);
+  await btn('下一版',writer).click();
+  await version(14);
+  await btn('历史结果',writer).click();
+  const history=css('.mi-dialog-history');
+  const number=history.locator('input[type=number]');
+  await number.fill('1');
+  await number.press('Enter');
+  await history.locator('textarea').waitFor();
+  assert.equal(await history.locator('textarea').inputValue(),expected(1));
+  await shot('projects-version');
+  await btn('设为输出',history).click();
+  await version(1);
+  await waitSave();
+  assert.equal((await file('board.json')).board.nodes[0].results[0].text,expected(1));
+  await page.reload();
+  await version(1);
+  await btn('下一版',writer).click();
+  await version(2);
+  await waitSave();
+  await css('.mi-show-resources').click();
+  const library=css('.mi-dialog-resources');
+  const all=library.locator('.mi-resource-row');
+  await all.nth(13).waitFor();
+  assert.equal(await all.count(),14);
+  await library.locator('select').selectOption('audio');
+  assert.equal(await all.count(),0);
+  await library.locator('select').selectOption('text');
+  await library.locator('input').fill('第 7 幅');
+  assert.equal(await all.count(),1);
+  await btn('设为输出',library).click();
+  await version(7);
+  await waitSave();
+  await css('.mi-show-resources').click();
+  await all.nth(13).click();
+  await library.locator('textarea').waitFor();
+  assert.equal(await library.locator('textarea').inputValue(),expected(1));
+  await shot('projects-resources');
+  const download=page.waitForEvent('download');
+  await btn('下载',library).click();
+  assert.equal(await readFile(await (await download).path(),'utf8'),expected(1));
+  await page.setViewportSize({width:520,height:700});
+  await page.evaluate(()=>document.documentElement.dataset.theme='light');
+  await shot('projects-resources-small');
+  await btn('添加为素材',library).click();
+  await waitSave();
+  await page.setViewportSize({width:1360,height:814});
+  await page.evaluate(()=>document.documentElement.dataset.theme='dark');
+  const board=(await file('board.json')).board;
+  assert.equal(board.nodes.find(n=>n.role==='source').prompt,expected(1));
+  await css('.mi-show-resources').click();
+  await btn('定位节点',library).click();
+  assert.equal(await writer.evaluate(el=>el.classList.contains('is-selected')),true);
+  assert.equal(generated,14);
+  assert.equal(f.calls.length,0);
+  // A model service outage must leave the already-authorized files accessible.
+  const offline='**/api/mo-infcanvas/catalog**';
+  await page.route(offline,route=>route.fulfill({status:503,json:{code:'missing'}}));
+  await page.reload();
+  const gate=css('.mi-project-gate');
+  await btn('生成资源',gate).click();
+  await all.nth(13).click();
+  await library.locator('textarea').waitFor();
+  assert.equal(await library.locator('textarea').inputValue(),expected(1));
+  const copy=page.waitForEvent('download');
+  await btn('下载',library).click();
+  assert.equal(await readFile(await (await copy).path(),'utf8'),expected(1));
+  await page.keyboard.press('Escape');
+  const exportFile=page.waitForEvent('download');
+  await btn('导出工作流',gate).click();
+  const exported=JSON.parse(await readFile(await (await exportFile).path(),'utf8'));
+  assert.equal(exported.nodes[0].results[0].text,expected(7));
+  await page.unroute(offline);
+  await css('.mi-gate-message .mi-btn').click();
+  await version(7);
+  console.log('Media outage kept historical resources and board export available.');
+  const chain=await f.project('deep');
+  const response=await page.request.put(f.origin+'/api/mo-infcanvas/board?workflow='+chain.id,{
+    headers:{'x-mo-infcanvas':'1'},data:{revision:0,board:deep(490,4,true)}
+  });
+  assert.ok(response.ok(),await response.text());
+  await page.evaluate(()=>window.renderView('zh','deep'));
+  const output=css('[data-id=call3] .mi-flow-field.is-output output').first();
+  await output.waitFor();
+  assert.equal(await output.innerText(),'hello');
+  console.log('Chrome opened a reversed, 1961-node expanded workflow.');
+  await checkViewport({page,f,css,waitSave,shot});
+  await checkMediaVersions({page,f,css,btn,waitSave});
+  console.log('Versions UI passed. 14 real runs with a fake model, long text, V1 / V7 / V14, reload, search, download, source and locate.');
+}
+
+async function checkViewport({page,f,css,waitSave,shot}) {
+  const project=await f.project('wide');
+  const board=emptyBoard();
+  const node=(kind,role,x,y)=>createNode(kind,role,{x,y});
+  const from=node('text','source',-26000,130);
+  const to=node('text','join',27000,130);
+  const audio={...node('audio','source',105,430),asset:'ref-'+uid()+'.wav'};
+  const offscreen=node('text','source',125,200);
+  const next=node('text','source',2100,400);
+  board.nodes.push(from,to,audio,offscreen,next);
+  for(let i=0;i<300;i++) board.variables.push({id:'v'+i,kind:'number',title:'变量 '+i,value:String(i)});
+  board.nodes.push({...node('number','readVariable',530,320),variableId:'v0'});
+  for(let i=0;i<110;i++) board.nodes.push(node('text','source',100,2200+i*360));
+  board.edges.push({id:'far',kind:'text',from:from.id,to:to.id,port:'part:0'});
+  await mkdir(path.join(project.dir,'references'));
+  await writeFile(path.join(project.dir,'references',audio.asset),makeSamples().audio);
+  const response=await page.request.put(f.origin+'/api/mo-infcanvas/board?workflow='+project.id,{
+    headers:{'x-mo-infcanvas':'1'},data:{revision:0,board}
+  });
+  assert.ok(response.ok(),await response.text());
+  await page.evaluate(()=>window.renderView('zh','wide'));
+  const player=css('.mi-node audio');
+  await player.waitFor();
+  assert.ok(await css('.mi-node').count()<10);
+  assert.equal(await css('.mi-minimap rect[data-kind]').count(),117);
+  const picker=css('.mi-reader select');
+  assert.equal(await picker.locator('option').count(),1);
+  await picker.focus();
+  await picker.locator('option').nth(299).waitFor({state:'attached'});
+  await picker.press('ArrowDown');
+  assert.equal(await picker.inputValue(),'v1');
+  await picker.blur();
+  await waitSave();
+  assert.equal(await picker.locator('option').count(),1);
+  assert.equal(await picker.inputValue(),'v1');
+  const wire=css('[data-wire=far]');
+  const location=await wire.locator('.mi-wire-hit').evaluate(el=>{
+    const point=el.getPointAtLength(el.getTotalLength()*.5).matrixTransform(el.getScreenCTM());
+    return {x:point.x,y:point.y};
+  });
+  await page.mouse.click(location.x,location.y);
+  await css('[data-wire=far].is-selected').waitFor();
+  await player.evaluate(async el=>{el.loop=true;el.muted=true;await el.play();});
+  await page.mouse.move(1220,510);
+  await page.mouse.down({button:'middle'});
+  await page.mouse.move(90,510,{steps:13});
+  await page.mouse.up({button:'middle'});
+  await waitSave();
+  assert.equal(await css('[data-id="'+offscreen.id+'"]').count(),0);
+  assert.equal(await css('[data-id="'+next.id+'"]').count(),1);
+  assert.equal(await player.evaluate(el=>el.paused),false);
+  await player.evaluate(el=>el.pause());
+  await shot('projects-viewport');
+  console.log('Offscreen wire endpoints, hit testing, viewport culling and retained audio passed.');
+}
+
+async function checkMediaVersions({page,f,css,btn,waitSave}) {
+  const project=await f.project('gallery');
+  const catalog=await f.services.get('moAnythingMedia').catalog();
+  const model=catalog.models.find(m=>m.providerId==='photo' && m.model===imageModel);
+  const card={...createNode('image','generate',{x:310,y:46},catalog),...modelPatch(model),prompt:'sunrise'};
+  const response=await page.request.put(f.origin+'/api/mo-infcanvas/board?workflow='+project.id,{
+    headers:{'x-mo-infcanvas':'1'},data:{revision:0,board:{...emptyBoard(),nodes:[card]}}
+  });
+  assert.ok(response.ok(),await response.text());
+  await page.evaluate(()=>window.renderView('zh','gallery'));
+  const node=css('[data-id="'+card.id+'"]');
+  const status=v=>node.getByText(v,{exact:true}).waitFor();
+  const source=()=>node.locator('.mi-preview img').getAttribute('src');
+  const versions=[];
+  for(let i=1;i<=3;i++) {
+    await node.locator('.mi-generate').click();
+    await status('V'+i+' / '+i);
+    await waitSave();
+    versions.push(await source());
+  }
+  assert.equal(new Set(versions).size,3);
+  await btn('上一版',node).click();
+  await status('V2 / 3');
+  assert.equal(await source(),versions[1]);
+  await waitSave();
+  await css('.mi-show-resources').click();
+  const library=css('.mi-dialog-resources');
+  await library.locator('.mi-resource-row').nth(2).click();
+  await btn('设为输出',library).click();
+  await status('V1 / 3');
+  await waitSave();
+  await page.reload();
+  await status('V1 / 3');
+  assert.equal(await source(),versions[0]);
+  assert.equal(f.calls.length,3);
+  console.log('Three image generations, file verification, node and library selection, project reload and no paid re-run passed.');
+}

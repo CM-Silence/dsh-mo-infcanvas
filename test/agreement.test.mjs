@@ -32,11 +32,12 @@ test('only explicit, current, delayed owner confirmation unlocks the API and the
   t.after(f.close);
   const root=path.join(f.home,'mo-infcanvas');
   const file=path.join(root,'agreement.json');
-  const api=(route,method='GET',body,extra={})=>fetch(f.origin+'/api/mo-infcanvas/'+route+'?session=only',{
+  let id='';
+  const api=(route,method='GET',body,extra={})=>fetch(f.origin+'/api/mo-infcanvas/'+route+'?workflow='+id,{
     method,headers:{'x-mo-infcanvas':'1','content-type':'application/json',...extra},body:JSON.stringify(body)
   });
   const confirm=(value,extra)=>api('agreement','POST',value,extra);
-  const context={agent:{session:{id:'only'}},signal:new AbortController().signal};
+  const context={signal:new AbortController().signal};
   assert.equal((await api('agreement','GET',undefined,{'x-peer':'guest'})).status,403);
   assert.equal((await api('agreement','GET',undefined,{'x-peer':'none'})).status,401);
   assert.equal((await api('agreement','GET',undefined,{origin:'https://bad.invalid'})).status,403);
@@ -58,11 +59,11 @@ test('only explicit, current, delayed owner confirmation unlocks the API and the
   for (const [route,method] of [['catalog','GET'],['templates','GET'],['templates','POST'],
     ['templates','PUT'],['templates','DELETE'],['board','GET'],['board','PUT'],['upload','POST'],['file','GET'],
     ['file','HEAD'],['optimize','POST'],['job','POST'],['job','GET'],['job','DELETE'],['assistant','GET'],
-    ['assistant','POST'],['assistant','DELETE']]) {
+    ['assistant','DELETE'],['chat','GET'],['chat','POST'],['chat','DELETE'],['projects','GET'],['projects','POST'],['resources','GET']]) {
     assert.equal((await api(route,method)).status,403,method+' '+route);
   }
   for (const name of ['inspect','nodes','models','build']) {
-    const response=await f.tools.get('mo_canvas_'+name).execute({},context);
+    const response=await f.backend.assistant.tools.get('mo_canvas_'+name).execute({},context);
     assert.equal(response.ok,false);
     assert.match(response.issue,/agreement/);
   }
@@ -78,8 +79,10 @@ test('only explicit, current, delayed owner confirmation unlocks the API and the
   assert.ok(Number.isFinite(Date.parse(stored.acceptedAt)));
   assert.ok(['zh','en'].includes(stored.language));
   assert.deepEqual(await readdir(root),['agreement.json']);
+  const project=await f.project('only');
+  id=project.id;context.dir=project.dir;
   assert.equal((await api('board')).status,200);
-  assert.ok((await f.tools.get('mo_canvas_inspect').execute({},context)).total===0);
+  assert.ok((await f.backend.assistant.tools.get('mo_canvas_inspect').execute({},context)).total===0);
   const after=await (await api('agreement')).json();
   assert.deepEqual(after,{version:TERMS_VERSION,accepted:true});
   assert.deepEqual(createAgreement(root).begin(),after);

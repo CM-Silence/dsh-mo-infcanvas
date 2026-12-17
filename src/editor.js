@@ -5,7 +5,7 @@ import {
 import { activeInput, executes, firstPort, MAX_ARMS, multiple, resizeOperands, specFor } from '../lib/tools.js';
 import { canRead, isAccess, isSetter, nameKey, variableList } from '../lib/variables.js';
 import { armKey, controlLink, ENTRY, EXEC, execIssue, mainStart } from '../lib/control.js';
-import { freshRun, prepareRun, playRun, runTargets } from '../lib/execution.js';
+import { freshRun, prepareRun, playRun, programBoard, runTargets } from '../lib/execution.js';
 import { initialVariable, placeAccess, retarget, updateDeclaration } from './bindings.js';
 import { OPERANDS } from '../lib/operators.js';
 import { MAX_FRAMES } from '../lib/frames.js';
@@ -15,6 +15,8 @@ import { changedContent, dirtyFrom, disconnect, invalidateCalls, recordResult, s
 import { runLocal } from './media.js';
 import { accommodate, append, duplicateFragment, expandRows, framed, members, resizeFrame, tidyBoard } from './sections.js';
 import { combining, enumEntries, sameBinding, fieldValue, partKey, portOf, textOutput, toolValue } from '../lib/fields.js';
+import { VersionIndex, fullResult } from './versions.js';
+import { configurationFor, versionId } from '../lib/results.js';
 import { canvasApi } from './api.js';
 import { jobTicket, waitForResult } from './jobs.js';
 import { validateAdditions } from '../lib/workflows.js';
@@ -23,10 +25,11 @@ import { arrange, bounds, conversionSpot, fit, freeSpot, vacantSpot } from './la
 const blankCatalog = { models: [], presets: {}, active: {} };
 const applyNodes = (board, fn) => ({ ...board, nodes: board.nodes.map(fn) });
 export class Editor {
-  constructor(session, api = canvasApi(session)) {
+  constructor(workflow, api = canvasApi(workflow)) {
     this.api = api;
-    this.session = session;
-    this.ticket = jobTicket(session);
+    this.workflow = workflow;
+    this.ticket = jobTicket(workflow);
+    this.archive = new VersionIndex();
     this.listeners = new Set();
     this.sessions=new Map();
     this.past = [];
@@ -57,8 +60,17 @@ export class Editor {
   get scope() { return this.state.scope; }
   get board() { return sheet(this.project,this.scope); }
   get live() { return this.sessions.get(this.scope); }
-  get variables() { return variableList(this.board,this.scope && this.project); }
-  variable(key) { return this.variables.find(v=>v.key===key)?.node; }
+  get declarations() {
+    const board=this.board,root=this.scope && this.project;
+    const local=board.variables,global=root?.variables;
+    if(!this.varCache || this.varCache.local!==local || this.varCache.global!==global) {
+      const list=variableList(board,root);
+      this.varCache={local,global,list,byId:new Map(list.map(v=>[v.key,v]))};
+    }
+    return this.varCache;
+  }
+  get variables() { return this.declarations.list; }
+  variable(key) { return this.declarations.byId.get(key)?.node; }
   variableOf(node) { return this.variable(node.variableId); }
   variableValue(key) {
     if(this.graph.plan?.values.has(key)) return this.graph.plan.values.get(key);
@@ -167,25 +179,35 @@ export class Editor {
   getNode(id) { return this.graph.nodes.get(id) || this.graph.runtime?.nodes.get(id); }
   get runtime() {return this.graph.runtime || this.graph;}
   owner(id) {return this.graph.plan?.owners.get(id) || id;}
-  async refresh(manual = false) {
+  async refresh(manual = false, entering = false) {
     if (this.state.progress) return;
     const seq = ++this.sequence;
     if (!this.ready) this.set({ gate: 'loading' });
     try {
-      const catalog = await this.api.catalog();
-      if (seq !== this.sequence || this.task) return;
-      if (!catalog.models.some(m => !m.unavailable)) { this.set({ gate: 'noModels', catalog }); return; }
-      if (!this.ready) {
-        const data = await this.api.load();
-        if (seq !== this.sequence) return;
+      // A temporary provider outage must not hide the user's files. On
+      // re-entry check for another window's edits before reusing a cache.
+      const check=entering && !this.templateMeta && this.saved===this.project;
+      const [availability,data]=await Promise.all([
+        this.api.catalog().then(catalog=>({catalog}),error=>({failure:error.code || 'requestFailed'})),
+        !this.ready || check ? this.api.load() : null
+      ]);
+      if(seq!==this.sequence || this.task) return;
+      if(data && (!this.ready || data.revision!==this.revision && this.saved===this.project)) {
+        this.past=[];
+        this.future=[];
+        this.archive=new VersionIndex();
         this.revision = data.revision;
         this.saved = readBoard(data.board);
         if([data.board,...data.board.flows || []].some(layer=>layer.variables===undefined && layer.nodes.some(isAccess)))
           this.notify('separatedVariables');
         this.sessions.clear();
         this.ready = true;
+        if(this.api.resources) this.loadResources().catch(()=>this.notify('historyFailed',{error:true}));
         this.set({ board: this.saved, scope:'', tabs:[], selected: [], wire: null, frame:null, selectedFrames:[], saving: 'saved' });
       }
+      if(availability.failure) {this.set({gate:availability.failure});return;}
+      const {catalog}=availability;
+      if(!catalog.models.some(m=>!m.unavailable)) {this.set({gate:'noModels',catalog});return;}
       this.set({ gate: '', catalog });
       if (this.resume()) return;
       if (manual) this.notify('refreshed');
@@ -248,7 +270,8 @@ export class Editor {
     while (this.saved !== this.project) {
       const board = this.project;
       try {
-        const { revision } = await this.api.save(board, this.revision);
+        const {revision,historyFailed} = await this.api.save(board, this.revision, this.task?.run);
+        if(historyFailed) this.notify('historyFailed',{error:true});
         this.revision = revision;
         this.saved = board;
         if (this.task?.jobs.size) this.rememberJob();
@@ -652,12 +675,34 @@ export class Editor {
       else this.add(kind, 'source', position, pin, patch);
     } catch (error) { this.notify(error.code || 'requestFailed', { error: true }); }
   }
-  chooseResult(id, index) {
-    const node = this.getNode(id);
-    const results = [...node.results];
-    results.unshift(...results.splice(index, 1));
-    const board = applyNodes(this.board, n => n.id === id ? { ...n, results, dirty: false } : n);
-    this.change(dirtyFrom(board, this.graph.outgoing.get(id).filter(e=>!this.graph.inactive.has(e.id)).map(e => e.to)));
+  async loadResources() {
+    const archive=this.archive;
+    const {items,incomplete}=await this.api.resources();
+    if(archive!==this.archive) return [];
+    if(incomplete) this.notify('historyFailed',{error:true});
+    for(const row of items) this.archive.add(row);
+    this.set({libraryVersion:(this.state.libraryVersion || 0)+1});
+    return items;
+  }
+  versions(node) {return this.archive.versions(this.scope,node);}
+  async chooseVersion(id,version) {
+    const node=this.getNode(id);
+    const scope=this.scope,original=this.graph;
+    if(this.locked || !node?.results || !version) return false;
+    const request=this.versionRequest=Symbol();
+    try {
+      if(version.asset) await this.api.checkFile?.(node.kind,version.asset);
+      let selected=await fullResult(this.api,version);
+      const config=configurationFor(this.catalog,node);
+      if(selected.config && config) selected={...selected,acceptedFor:config};
+      // A slow text load must not undo an edit, sheet switch or newer pick.
+      if(this.locked || this.scope!==scope || this.graph!==original || this.versionRequest!==request) return false;
+      const results=[selected,...node.results.filter(r=>versionId(r)!==versionId(selected))].slice(0,12);
+      const graph=this.runtime;
+      const board=recordResult(this.board,this.graph.plan,id,results);
+      const next=graph.outgoing.get(id).filter(e=>!graph.inactive.has(e.id)).map(e=>e.to);
+      return this.change(dirtyFrom(board,next));
+    } catch(error) { this.notify(error.code || 'historyFailed',{error:true});return false; }
   }
   check(ids) { return this.prepare(ids)?.order || []; }
   prepare(ids) {
@@ -679,7 +724,7 @@ export class Editor {
         const newer=new Set();
         for(const item of task.histories.get(id)) {
           if(item===slot || newer.size===12) break;
-          if(item.value && !task.jobs.has(item.job)) newer.add(item.value.asset??item.value.text);
+          if(item.value && !task.jobs.has(item.job)) newer.add(versionId(item.value));
         }
         rank=newer.size;
       }
@@ -724,15 +769,41 @@ export class Editor {
       this.rememberJob();
     }
     try {
-      const result=local ? await runLocal({graph:runtime,api:this.api},node,task.controller.signal)
-        : await waitForResult(this.api,{job,get cancel(){return task.cancel;}},step.job?undefined:requestFor(node,index));
+      const source={node:id,scope:this.scope,title:node.title || '',issued:this.archive.issue()};
+      let result;
+      if(local) {
+        result=await runLocal({graph:runtime,api:this.api},node,task.controller.signal);
+        result={...result,rid:uid(),issued:source.issued};
+      } else {
+        const body=step.job ? undefined : {...requestFor(node,index),source:{
+          ...source,run:task.run,revision:this.revision,config:configurationFor(this.catalog,node)
+        }};
+        result=await waitForResult(this.api,{job,signal:task.controller.signal,get cancel(){return task.cancel;}},body);
+      }
+      this.archive.add({...source,kind:node.kind,result});
+      // A result can finish at the host while the user is stopping the
+      // run. Keep it in the archive without replacing the selected output.
+      if(task.cancel) {
+        this.set({libraryVersion:(this.state.libraryVersion || 0)+1});
+        return;
+      }
+      // Long text is fetched lazily outside the board's hot result cache.
+      if(result.detail) {const {detail,...full}=result;result=full;}
       slot.value=result;
       const results=[],seen=new Set();
       for(const {value} of history) {
-        if(!value || seen.has(value.asset??value.text)) continue;
+        if(!value || seen.has(versionId(value))) continue;
         results.push(value);
-        seen.add(value.asset??value.text);
+        seen.add(versionId(value));
         if(results.length===12) break;
+      }
+      // Retain at most 12 completed versions plus pending slots. Removing
+      // only completed tails preserves the rank of late parallel responses.
+      if(history.length>12) {
+        let kept=0;
+        for(let i=0;i<history.length;i++) {
+          if(history[i].value && ++kept>12 && !task.jobs.has(history[i].job)) history.splice(i--,1);
+        }
       }
       // Merge into the latest sheet. A faster sibling may already have saved
       // its output into this same subworkflow's cache.
@@ -755,15 +826,16 @@ export class Editor {
       }
     }
   }
-  async run(ids,recover) {
+  async run(ids,recover,prepared) {
     if(this.locked || !recover && this.resume()) return;
-    const run=recover ? {order:ids,steps:[{type:'parallel',branches:recover.map(({id,job,rank})=>[{type:'task',id,job,rank}])}]} : this.prepare(ids);
+    const run=recover ? {order:ids,steps:[{type:'parallel',branches:recover.map(({id,job,rank})=>[{type:'task',id,job,rank}])}]} : prepared || this.prepare(ids);
     if(!run?.steps.length) return;
     const {order}=run;
     if(run.program) this.sessions.set(this.scope,freshRun());
-    const task={cancel:false,controller:new AbortController(),jobs:new Map(),pending:new Set(),histories:new Map()};
+    const task={run:uid(),cancel:false,controller:new AbortController(),jobs:new Map(),pending:new Set(),histories:new Map()};
     if(recover) for(const {job,id,rank} of recover) task.jobs.set(job,{id,rank});
     this.task=task;
+    this.set({error:null});
     const active=new Map(),remaining=new Map(),waiting=new Set();
     for(const id of order) remaining.set(id,(remaining.get(id)||0)+1);
     const dequeue=id=>{
@@ -776,13 +848,23 @@ export class Editor {
     update();
     try {
       // Save the exact inputs once, before any concurrent request can start.
-      if(!recover && order.some(id=>executes(this.getNode(id)))) await this.persistRun();
+      const hasTasks=order.some(id=>executes(this.getNode(id)));
+      if(!recover && hasTasks) await this.persistRun();
+      // Assignments cannot mutate the board during playback. Paid/local
+      // generators need the current full sheet to invalidate all consumers.
+      const reduced=!hasTasks && programBoard(this.board,ids);
       await playRun(run,{
         live:this.live,catalog:this.catalog,
-        inspect:state=>inspect(this.board,this.catalog,state),
+        inspect:state=>inspect(reduced || this.board,this.catalog,state),
+        yield:()=>new Promise(resolve=>setTimeout(resolve,0)),
         publish:state=>this.sessions.set(this.scope,state),
         stopped:()=>task.cancel || task.failed,
-        failed:()=>{task.failed=true;},
+        failed:error=>{
+          if(task.failed) return;
+          task.failed=true;
+          const id=this.owner(error.node || ids[0]);
+          this.set({error:{id,code:error.uncertain?'uncertain':error.code || 'requestFailed',http:error.http}});
+        },
         waiting:(id,pending)=>{
           if(pending) waiting.add(id);
           else waiting.delete(id);
@@ -808,20 +890,21 @@ export class Editor {
       this.notify(task.cancel?'cancelled':recover?'recovered':order.every(id=>!executes(this.getNode(id)) ||
         specFor(this.getNode(id))?.run==='local')?'processed':'complete');
     } catch(error) {
-      const code=task.cancel?'cancelled':error.uncertain?'uncertain':error.code || 'requestFailed';
+      const code=error.uncertain?'uncertain':task.cancel?'cancelled':error.code || 'requestFailed';
       const id=this.owner(error.node || ids[0]);
-      this.set({error:{id,code,http:error.http}});
+      if(code==='settingsChanged') this.refreshAfterRun=true;
+      this.set({error:{id,code,http:error.http},...(code==='conflict' && {saving:'conflict'})});
       this.notify(code,{error:true});
     } finally {
       this.task=null;
       this.set({progress:null});
+      if(this.refreshAfterRun) {this.refreshAfterRun=false;void this.refresh();}
     }
   }
   stop() {
     if(!this.task) return;
     this.task.cancel=true;
     this.task.controller.abort();
-    for(const job of this.task.jobs.keys()) this.api.cancel(job).catch(()=>{});
     this.set({progress:{...this.state.progress,stopping:true}});
   }
 }

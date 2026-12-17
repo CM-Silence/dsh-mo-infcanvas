@@ -14,7 +14,7 @@ export async function checkTools({page,f,samples,css,btn,shot,drag,point,waitSav
     await page.evaluate(id=>window.renderView('zh',id),id);
     await css('.mi-stage').waitFor();
   };
-  const session='tool-batch';
+  const project='tool-batch';
   const counts=[f.calls.length,f.messages.length];
   const menu=async label=>{
     await css('.mi-palette .mi-add').click();
@@ -37,10 +37,10 @@ export async function checkTools({page,f,samples,css,btn,shot,drag,point,waitSav
     await role(name).locator('.mi-tool-footer [aria-label="历史结果"]').waitFor();
     await waitSave();
   };
-  const endpoint=(id,route)=>f.origin+'/api/mo-infcanvas/'+route+(route.includes('?')?'&':'?')+'session='+id;
-  const get=async id=>(await (await page.request.get(endpoint(id,'board'))).json()).board;
+  const endpoint=async(id,route)=>f.origin+'/api/mo-infcanvas/'+route+(route.includes('?')?'&':'?')+'workflow='+(await f.project(id)).id;
+  const get=async id=>(await (await page.request.get(await endpoint(id,'board'))).json()).board;
   const send=async(id,route,data,method='POST')=>{
-    const resp=await page.request.fetch(endpoint(id,route),{method,data,headers:{'x-mo-infcanvas':'1'}});
+    const resp=await page.request.fetch(await endpoint(id,route),{method,data,headers:{'x-mo-infcanvas':'1'}});
     assert.ok(resp.ok(),await resp.text());
     return resp.json();
   };
@@ -61,7 +61,7 @@ export async function checkTools({page,f,samples,css,btn,shot,drag,point,waitSav
     n.title=title;
     return n;
   };
-  await load(session);
+  await load(project);
   await css('.mi-welcome').waitFor();
   await importFile(btn('导入素材'),{name:'分镜表.csv',mimeType:'text/csv',buffer:Buffer.from(
     '镜号,画面,景别\n01,日出时渔船穿过清江薄雾,全景\n02,一只白鹭掠过平静的江面,中景\n03,竹篙在水中推开层层涟漪,特写')});
@@ -112,17 +112,17 @@ export async function checkTools({page,f,samples,css,btn,shot,drag,point,waitSav
   assert.equal(await frame.locator('header>span').textContent(),'3');
   await shot('tools-table');
   const start=await frame.locator('header strong').boundingBox();
-  const old=(await get(session)).nodes;
+  const old=(await get(project)).nodes;
   await drag([start.x+42,start.y+8],[start.x+102,start.y+55]);
   await waitSave();
-  const moved=await get(session);
+  const moved=await get(project);
   for(const [i,n] of moved.nodes.entries()) {
     assert.ok(n.x-old[i].x>50);
     assert.ok(n.y-old[i].y>40);
   }
   await keys('Control+z');
   await waitSave();
-  assert.deepEqual((await get(session)).nodes,old);
+  assert.deepEqual((await get(project)).nodes,old);
   await frame.locator('header').dblclick({position:{x:16,y:19}});
   await dialog.waitFor();
   await page.keyboard.press('Escape');
@@ -263,7 +263,7 @@ export async function checkTools({page,f,samples,css,btn,shot,drag,point,waitSav
   await run('trimAudio');
   const rendered=await get(av);
   const wav=rendered.nodes[5].results[0].asset;
-  const res=await page.request.get(endpoint(av,'file?kind=audio&id='+wav));
+  const res=await page.request.get(await endpoint(av,'file?kind=audio&id='+wav));
   const bytes=await res.body();
   assert.equal(bytes.toString('ascii',8,12),'WAVE');
   assert.ok(Math.abs(bytes.readUInt32LE(40)/bytes.readUInt32LE(28)-.55)<.0001);

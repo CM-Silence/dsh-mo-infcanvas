@@ -4,6 +4,7 @@ import { uid, readBoard, emptyBoard } from '../lib/graph.js';
 import { returnOf } from '../lib/flows.js';
 import { controlLink, ENTRY } from '../lib/control.js';
 import { UNKNOWN } from '../lib/variables.js';
+import { programBoard,playRun } from '../lib/execution.js';
 import { edgeVelocity } from '../src/viewport.js';
 import { changeInterface, makePort } from '../src/flow-editor.js';
 import { p, rect, setup, t } from './workflow-fixture.mjs';
@@ -279,4 +280,33 @@ test('a paid text job connected only to an unsequenced setter never runs implici
   await e.run(e.targets());
   assert.equal(calls.length,1);
   assert.equal(e.variableValue(v.id),'DRAFT');
+});
+
+test('Start optimization keeps both execution arms and all indirect data dependencies',()=>{
+  const original=emptyBoard();
+  original.nodes=['a','b','branch','choice','left','right','source','unrelated'].map(id=>({id}));
+  original.exec=[controlLink('begin',ENTRY,'branch'),controlLink('yes','branch','a','exec:true'),
+    controlLink('no','branch','b','exec:false')];
+  original.edges=[{from:'choice',to:'a'},{from:'left',to:'choice',port:'a'},{from:'right',to:'choice',port:'b'},
+    {from:'source',to:'right'},{from:'b',to:'unrelated'}];
+  original.flows=[{id:'flow'}];
+  original.variables=[{id:'value'}];
+  const pruned=programBoard(original,[ENTRY]);
+  assert.deepEqual(pruned.nodes,original.nodes.slice(0,-1));
+  assert.deepEqual(pruned.edges,original.edges.slice(0,-1));
+  assert.equal(pruned.flows,original.flows);
+  assert.equal(pruned.variables,original.variables);
+  assert.equal(programBoard(original,['a']),original);
+  assert.equal(original.nodes.length,8);
+});
+
+test('long local playback yields and respects stop before the next step',async t=>{
+  let time=0,stopped=false;
+  t.mock.method(Date,'now',()=>time+=20);
+  await playRun({program:true,steps:[{type:'assign',id:'a'}]},{
+    yield:async()=>{stopped=true;},
+    stopped:()=>stopped,
+    inspect(){assert.fail('stopped playback should not inspect another step');}
+  });
+  assert.equal(stopped,true);
 });

@@ -39,6 +39,28 @@ test('stopping an active task asks the host to cancel instead of retrying genera
   await assert.rejects(waitForResult(api,task,{},instant),{code:'cancelled'});
 });
 
+test('an interrupted POST exits on stop, keeps uncertain cancellations visible, and never submits twice',async()=>{
+  const controller=new AbortController();
+  const calls=[];
+  const wait=waitForResult({
+    start(id,body,signal) {
+      calls.push('start');
+      return new Promise((resolve,reject)=>signal.addEventListener('abort',()=>reject(signal.reason),{once:true}));
+    },
+    async cancel() { calls.push('stop');return {state:'cancelled',code:'cancelled',uncertain:true}; }
+  },{job:'id',signal:controller.signal},{},instant);
+  controller.abort();
+  await assert.rejects(wait,{code:'cancelled',uncertain:true});
+  assert.deepEqual(calls,['start','stop']);
+});
+
+test('an unresponsive cancellation endpoint has a finite retry budget and retains the ticket',async()=>{
+  let calls=0;
+  const api={async cancel() {calls++;return {state:'running'};}};
+  await assert.rejects(waitForResult(api,{job:'id',cancel:true},undefined,instant),{code:'uncertain',pending:true});
+  assert.equal(calls,3);
+});
+
 function example(t,api) {
   const catalog={models:[{kind:'image',providerId:'provider',model:'test',inputs:{text:{max:1}},canGenerate:true}],presets:{}};
   const node={...createNode('image','generate',{x:0,y:0},catalog),prompt:'demo'};
@@ -71,5 +93,21 @@ test('current input is saved first and a stale window cannot dispatch a job',asy
   assert.deepEqual(calls,['save']);
   assert.equal(editor.state.saving,'conflict');
   assert.equal(editor.state.progress,null);
+  assert.equal(editor.ticket.get(),undefined);
+});
+
+test('stop wins when a completed result arrives late, keeping it available without selecting it',async t=>{
+  let finish;
+  const {editor,node}=example(t,{
+    start:()=>new Promise(resolve=>{finish=resolve;}),
+    async cancel(){finish({state:'done',result});return {state:'done',result};}
+  });
+  await editor.refresh();
+  const run=editor.run([node.id]);
+  await new Promise(resolve=>setImmediate(resolve));
+  editor.stop();
+  await run;
+  assert.equal(editor.getNode(node.id).results.length,0);
+  assert.deepEqual(editor.versions(editor.getNode(node.id)),[result]);
   assert.equal(editor.ticket.get(),undefined);
 });

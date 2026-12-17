@@ -1,6 +1,6 @@
 import React from 'react';
-import { Editor } from './editor.js';
-import { Workspace } from './workspace.jsx';
+import { Projects } from './projects.jsx';
+import { canvasApi } from './api.js';
 import { AgreementGate } from './agreement.jsx';
 import termsStyle from './agreement.css';
 import { messages } from './locale.js';
@@ -8,7 +8,9 @@ import style from './style.css';
 import flowsStyle from './flows.css';
 import toolsStyle from './tools.css';
 import assistantStyle from './assistant.css';
-import { installTranscript } from './assistant.jsx';
+import resourceStyle from './resources.css';
+import projectStyle from './projects.css';
+import capabilityStyle from './capabilities.css';
 
 export const inject = ['slots', 'locale'];
 const NS = 'mo-infcanvas';
@@ -38,13 +40,13 @@ function useDark() {
 
 export function apply(ctx) {
   const editors = new Map();
-  const attach = installTranscript(ctx);
+  const api = canvasApi();
   ctx.effect(() => ctx.locale.register(NS, messages), 'infcanvas: translations');
   const translate = ctx.locale.bind(NS);
   ctx.effect(() => {
     const tag = document.createElement('style');
     tag.dataset.plugin = 'dsh-mo-infcanvas';
-    tag.textContent = style + '\n' + toolsStyle + '\n' + flowsStyle + '\n' + assistantStyle + '\n' + termsStyle;
+    tag.textContent = style + '\n' + toolsStyle + '\n' + flowsStyle + '\n' + assistantStyle + '\n' + termsStyle + '\n' + projectStyle + '\n' + resourceStyle + '\n' + capabilityStyle;
     document.head.appendChild(tag);
     return () => {
       tag.remove();
@@ -53,31 +55,32 @@ export function apply(ctx) {
     };
   }, 'infcanvas: stylesheet and editors');
 
-  function CanvasView({ canvasSession, t = translate, ...host }) {
+  function CanvasView({ t = translate }) {
     const dark = useDark();
-    const editor = React.useMemo(() => {
-      if (!canvasSession) return null;
-      let current = editors.get(canvasSession);
-      if (!current) {
-        current = new Editor(canvasSession);
-        editors.set(canvasSession, current);
-        for (const [id, other] of editors) {
-          if (editors.size <= 12) break;
-          if (id !== canvasSession && !other.listeners.size && !other.task && other.saved === other.project) editors.delete(id);
-        }
-      }
-      return current;
-    }, [canvasSession]);
-    if (!editor) return <div>{t('noSession')}</div>;
-    return <AgreementGate api={editor.api} key={canvasSession} dark={dark} t={t}>
-      <Workspace editor={editor} t={t} dark={dark}
-        host={host.useSession && host.useSessionStatus ? host : null} attach={attach}/>
-    </AgreementGate>;
+    const anchor = React.useRef(null);
+    // The host keeps its own draft and transcript. Hide its composer only
+    // while this view is mounted, including the project picker.
+    React.useLayoutEffect(() => {
+      const scroll = anchor.current.closest('[data-conversation-scroll]');
+      const host = scroll?.closest('[data-conversation-content]');
+      scroll?.setAttribute('data-mi-workspace','');
+      host?.setAttribute('data-mi-view','');
+      return () => {
+        scroll?.removeAttribute('data-mi-workspace');
+        host?.removeAttribute('data-mi-view');
+      };
+    }, []);
+    return <>
+      <span hidden ref={anchor}/>
+      <AgreementGate api={api} dark={dark} t={t}>
+        <Projects {...{api, editors, t, dark}} navigation={() => ctx.get?.('uiWorkspace')}/>
+      </AgreementGate>
+    </>;
   }
 
   ctx.slots.inject('conversation.view', () => ctx.slots.register({
     name: 'conversation.view', id: 'mo-infcanvas', order: 1,
     label: () => translate('tab'), locale: NS,
-    inject: sessionId => ({ canvasSession: sessionId })
+    inject: () => ({})
   }, CanvasView));
 }

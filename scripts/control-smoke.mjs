@@ -7,8 +7,9 @@ import { imageModel, png } from './fixture.mjs';
 // Hold two provider calls open independently. The third execution arrow
 // must not dispatch until A has really produced its image, or wait for B.
 async function checkAsyncChain({page,f,css,waitSave,shot}) {
-  const session='control-async';
-  const url=key=>f.origin+'/api/mo-infcanvas/'+key+'?session='+session;
+  const project='control-async';
+  const workflow=(await f.project(project)).id;
+  const url=key=>f.origin+'/api/mo-infcanvas/'+key+'?workflow='+workflow;
   const headers={'x-mo-infcanvas':'1'};
   const catalog=await (await page.request.get(url('catalog'))).json();
   const board=emptyBoard();
@@ -31,7 +32,7 @@ async function checkAsyncChain({page,f,css,waitSave,shot}) {
     assert.ok(response.ok());
     files[name]=(await response.json()).asset;
   }
-  await page.evaluate(s=>window.renderView('zh',s),session);
+  await page.evaluate(s=>window.renderView('zh',s),project);
   const node=n=>css('article[data-id="'+n.id+'"]');
   await node(a).waitFor();
   const bridge=f.services.get('moAnythingMedia'),original=bridge.generate;
@@ -76,7 +77,7 @@ async function checkAsyncChain({page,f,css,waitSave,shot}) {
     await waitSave();
     const {board:actual}=await (await page.request.get(url('board'))).json();
     assert.deepEqual(actual.nodes.map(n=>n.results[0]?.asset),[files.A,files.B,files.C]);
-    assert.equal(await page.evaluate(s=>sessionStorage.getItem('mo-infcanvas:job:'+s),session),null);
+    assert.equal(await page.evaluate(s=>sessionStorage.getItem('mo-infcanvas:job:'+s),workflow),null);
     console.log('Async dispatch passed. A and B in flight together, C used A while B was still waiting.');
   } finally {
     release.A();release.B();
@@ -94,8 +95,8 @@ export async function checkControl({page,css,shot,waitSave,drag,point,btn,f}) {
   const toolbar=css('.mi-toolbar .mi-template-library');
   const key=async k=>{await stage.focus();await page.keyboard.press(k);};
   const open=async()=>{await toolbar.click();await tile('recipeLoop').waitFor();};
-  const load=async session=>{
-    await page.evaluate(id=>window.renderView('zh',id),session);
+  const load=async project=>{
+    await page.evaluate(id=>window.renderView('zh',id),project);
     await css('.mi-welcome').waitFor();
   };
   const run=async()=>{
@@ -143,7 +144,7 @@ export async function checkControl({page,css,shot,waitSave,drag,point,btn,f}) {
   assert.equal(await form.locator('input').inputValue(),'镜头累计');
   await btn('取消',form).click();
   await waitSave();
-  const board=async()=>await (await page.request.get(f.origin+'/api/mo-infcanvas/board?session=control-library')).json();
+  const board=async()=>await (await page.request.get(f.origin+'/api/mo-infcanvas/board?workflow='+(await f.project('control-library')).id)).json();
   const saved=await board();
   await open();
   assert.equal(await library.locator('[data-recipe]').count(),10);
@@ -175,7 +176,7 @@ export async function checkControl({page,css,shot,waitSave,drag,point,btn,f}) {
   await tile('recipeLoop').waitFor();
   assert.equal(await tile('recipeAudio').count(),0);
   await page.keyboard.press('Escape');
-  await page.reload();await css('.mi-welcome').waitFor();
+  await page.reload();await css('.mi-stage').waitFor();
   await load('control-other');
   await open();
   assert.equal(await tile('recipeAudio').count(),0);

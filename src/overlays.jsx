@@ -1,4 +1,9 @@
 import React from 'react';
+import { ResourceLibrary, ResultDialog } from './resources.jsx';
+import { featureText, LimitNotes, ModelFeatures } from './model-features.jsx';
+import { RegionDialog } from './region.jsx';
+import { LayoutPrompt } from './layout-prompt.jsx';
+import { modeFor } from '../lib/capabilities.js';
 import { findModel, fixed, generating, MAX_PROMPT, MEDIA, modelPatch, presetOf, KINDS, TYPES } from '../lib/graph.js';
 import { boundary, flowNode, isCall } from '../lib/flows.js';
 import { ENTRY, EXEC } from '../lib/control.js';
@@ -12,8 +17,8 @@ import { AddMenu } from './add-menu.jsx';
 import { RecipeList, TemplateForm } from './examples.jsx';
 import { FrameForm } from './frame.jsx';
 import { downloadText, Wipe } from './tool-card.jsx';
-import { enumEntries, fieldPatch, fieldValue, portOf, toolValue, resolvedFields, textAt, wireAt } from '../lib/fields.js';
-import { Field, fieldLabel, labelOf, Player } from './cards.jsx';
+import { enumEntries, fieldPatch, fieldValue, ignoredFields, portOf, toolValue, resolvedFields, textAt, wireAt } from '../lib/fields.js';
+import { Field, fieldLabel, labelOf } from './cards.jsx';
 import { Button, Icon } from './icons.jsx';
 
 function MenuRow({ icon, label, hint, kind, children, active, danger, disabled, onClick }) {
@@ -70,8 +75,12 @@ function OtherMenu({ ui, menu }) {
     disabled={disabled} danger={danger} onClick={action(fn)}/>;
   const locked = editor.locked;
   const providers = new Map();
+  const previews = new Map();
   if (kind === 'models') for (const m of editor.catalog.models) {
-    if (m.kind !== node?.kind || !match([m.providerName, m.providerId, m.name, m.model].join(' '))) continue;
+    if (m.kind !== node?.kind) continue;
+    const preview=featureText(m,t);
+    if (!match([m.providerName, m.providerId, m.name, m.model, m.capabilities?.profile, preview].join(' '))) continue;
+    if (preview) previews.set(m,preview);
     if (!providers.has(m.providerId)) providers.set(m.providerId, []);
     providers.get(m.providerId).push(m);
   }
@@ -126,6 +135,7 @@ function OtherMenu({ ui, menu }) {
           if (node.model !== m.model || node.providerId !== m.providerId) editor.patch(node.id, modelPatch(m));
         })}>
         <em>{m.providerName}{m.name !== m.model ? ' · ' + m.model : ''}</em>
+        {previews.has(m) && <em className="mi-cap-preview" title={previews.get(m)}>{previews.get(m)}</em>}
         <span className="mi-model-inputs">{TYPES.map(k => m.inputs[k] && <i key={k} data-kind={k} title={t(k)} />)}</span>
       </MenuRow>)}
       {!(provider ? models.length : providers.size) && <small>{t('nothing')}</small>}
@@ -204,19 +214,28 @@ function OtherMenu({ ui, menu }) {
 
 function InputOrder({ui,node,model,incoming}) {
   const {t,editor}=ui;
+  const counts=new Map(),positions=new Map();
+  for(const edge of incoming) {
+    const port=portOf(edge), n=counts.get(port)||0;
+    positions.set(edge,n);
+    counts.set(port,n+1);
+  }
+  const paired=model?.kind==='video' && modeFor(model,resolvedFields(node,editor.graph),
+    counts.get('image'),counts.get('video'),counts.get('audio'))==='first_last_frames';
   return <>
     {incoming.length > 0 && <h4>{t('order')}</h4>}
     {incoming.map(e => {
-      const siblings = incoming.filter(other => portOf(other) === portOf(e));
-      const index = siblings.indexOf(e);
-      const slot = model?.inputs[e.kind]?.slots?.[index];
+      const total=counts.get(portOf(e));
+      const index=positions.get(e);
+      const pair=e.kind==='image' && paired;
+      const slot = pair && index<2 ? t(index===0?'capFirst':'capLast') : model?.inputs?.[e.kind]?.slots?.[index];
       const role = node.role==='compare' && e.kind==='image' ? (index?'B':'A') : !MEDIA.includes(e.kind) ? portOf(e) === 'text' ? t('prompt') : portOf(e).replace(/^option:/,'') : index + 1;
       const label = [role,slot,labelOf(editor.getNode(e.from),t)].filter(Boolean).join(' · ');
       return <div className={'mi-ref-row' + (editor.graph.invalid.has(e.id) ? ' is-broken' : '')} key={e.id} data-kind={e.kind}>
         <Icon name={e.kind}/><span title={label}>{label}</span>
-        {siblings.length > 1 && <>
+        {total > 1 && <>
           <Button icon="left" label={t('earlier')} disabled={editor.locked || index === 0} onClick={() => editor.reorder(e.id, -1)}/>
-          <Button icon="right" label={t('later')} disabled={editor.locked || index === siblings.length - 1} onClick={() => editor.reorder(e.id, 1)}/>
+          <Button icon="right" label={t('later')} disabled={editor.locked || index === total - 1} onClick={() => editor.reorder(e.id, 1)}/>
         </>}
         <Button icon="close" label={t('unlink')} disabled={editor.locked} onClick={() => editor.remove([], e.id)}/>
       </div>;
@@ -236,6 +255,7 @@ function Settings({ ui, node, close }) {
     .join(' ').toLowerCase().includes(filter)) : fields;
   const update = patch => { setBad(false); setDraft(current => ({ ...current, ...patch })); };
   const candidate = { ...node, ...draft };
+  const ignored=ignoredFields(candidate,fields);
   const incoming = editor.graph.incoming.get(node.id);
   const preset = presetOf(editor.catalog, node);
   return <form onSubmit={e => {
@@ -245,6 +265,9 @@ function Settings({ ui, node, close }) {
     close();
   }}>
     <p className="mi-detail">{model ? model.providerName + ' / ' + model.model : t('modelMissing')}</p>
+    {model?.capabilities && <p className="mi-detail">{featureText(model,t)}</p>}
+    <LimitNotes model={model} t={t}/>
+    {model && !!ignored.length && <p className="mi-issue">{t('ignoredFields')} · {ignored.join(', ')}</p>}
     {fields.length >= 6 && <label className="mi-search mi-search-fields">
       <Icon name="search" size={15}/>
       <input type="search" aria-label={t('searchFields')} placeholder={t('searchFields')}
@@ -260,13 +283,13 @@ function Settings({ ui, node, close }) {
     </div>
     {preset && <p className="mi-recipe">{preset.content}</p>}
     <h4>{t('input')}</h4>
-    {MEDIA.filter(k => model?.inputs[k]).map(k => {
+    {MEDIA.filter(k => model?.inputs?.[k]).map(k => {
       const port = model.inputs[k];
       return <div className="mi-support" key={k} data-kind={k}><Icon name={k}/>{t(k)}
         <span>{port.local ? t('upload') : t('urlOnly')} · {t(port.exact ? 'required' : 'limit')} {port.max}</span></div>;
     })}
-    {!MEDIA.some(k => model?.inputs[k]) && <p className="mi-support" data-kind="text"><Icon name="text"/>{t('text')}</p>}
-    <InputOrder ui={ui} node={node} model={model} incoming={incoming}/>
+    {!MEDIA.some(k => model?.inputs?.[k]) && <p className="mi-support" data-kind="text"><Icon name="text"/>{t('text')}</p>}
+    <InputOrder ui={ui} node={candidate} model={model} incoming={incoming}/>
     {bad && <p className="mi-problem">{t('badOption')}</p>}
     <footer><Button label={t('defaults')} onClick={() => update({ options: {}, size: '', aspect:'', tier:'', quality: '', imageMode: '', negative: '' })}>{t('defaults')}</Button>
       <Button type="submit" className="mi-primary" label={t('apply')}>{t('apply')}</Button></footer>
@@ -385,9 +408,6 @@ export function Dialog({ ui, modal, close }) {
   const node = editor.getNode(id);
   const ref = React.useRef(null);
   const [name, setName] = React.useState(node?.title || '');
-  const [index, setIndex] = React.useState(0);
-  const result = node?.results?.[index];
-  const asset = result?.asset || node?.asset;
   React.useLayoutEffect(() => {
     const original = document.activeElement;
     const dialog = ref.current;
@@ -413,26 +433,15 @@ export function Dialog({ ui, modal, close }) {
       {kind==='order' && <InputOrder ui={ui} node={node} incoming={editor.graph.incoming.get(id).filter(e=>MEDIA.includes(e.kind))}/>}
       {['editText','textResult'].includes(kind) && <TextDialog ui={ui} node={node} field={modal.field} close={close}/>}
       {kind === 'settings' && <Settings ui={ui} node={node} close={close}/>}
+      {kind === 'modelFeatures' && node && <ModelFeatures ui={ui} node={node} close={close}/>}
+      {kind === 'capLayout' && node && <LayoutPrompt ui={ui} node={node} close={close}/>}
+      {['inpaint','outpaint'].includes(kind) && node && <RegionDialog {...{ui,node,modal,close}}/>}
       {kind === 'rename' && <form onSubmit={e => { e.preventDefault(); if(editor.patch(id,{title:name.trim()})) close(); }}>
         <input value={name} maxLength={120} aria-label={t('rename')} placeholder={labelOf(node, t)} onChange={e => setName(e.target.value)}/>
         <footer><Button type="submit" className="mi-primary" label={t('apply')}>{t('apply')}</Button></footer>
       </form>}
-      {['history','preview'].includes(kind) && (asset || result?.text) && <>
-        {asset?<div className="mi-large"><Player ui={ui} kind={node.kind} asset={asset} large/></div>
-          : <textarea readOnly className="mi-long-prompt" aria-label={t('output')} value={result.text}/>}
-        {result && <p className="mi-detail">{specFor(node)?.run==='local'?t(node.role):result.model} · {new Date(result.time).toLocaleString()}</p>}
-        <footer>
-          {kind === 'history' && <>
-            <Button icon="left" label={t('earlier')} disabled={index === 0} onClick={() => setIndex(index - 1)}/>
-            {index+1} / {node.results.length}
-            <Button icon="right" label={t('later')} disabled={index + 1 >= node.results.length} onClick={() => setIndex(index + 1)}/>
-            <Button icon="check" label={t('useResult')} disabled={editor.locked || index === 0 && !node.dirty}
-              onClick={() => { editor.chooseResult(id, index); close(); }}>{t('useResult')}</Button>
-          </>}
-          {asset?<a href={editor.api.file(node.kind, asset)} download={asset} className="mi-btn mi-primary"><Icon name="download"/>{t('download')}</a>:
-            <Button icon="download" label={t('download')} onClick={()=>downloadText(node,result.text)}>{t('download')}</Button>}
-        </footer>
-      </>}
+      {kind==='resources' && <ResourceLibrary {...{ui,close}}/>}
+      {['history','preview'].includes(kind) && node && <ResultDialog {...{ui,node,kind,close}}/>}
       {confirm && <>
         <p>{t(modal.message)}</p>
         {modal.rows && <ol className="mi-batch-preview">{modal.rows.map((s,i)=><li key={i}>{s.slice(0,160)}</li>)}</ol>}
@@ -443,6 +452,7 @@ export function Dialog({ ui, modal, close }) {
           return <li key={i}>{flow && flow.title+' · '}{labelOf(node,t)} · {node.model || t('defaultAI')}{count>1 && ' × '+count}</li>;
         })}</ol>}
         <footer><Button label={t('cancel')} onClick={close}>{t('cancel')}</Button>
+          {kind==='leaveProject' && <Button icon="download" label={t('export')} onClick={()=>ui.exportBoard()}>{t('export')}</Button>}
           <Button className="mi-primary" label={t(kind)} onClick={() => { close(); confirm(); }}>{t(kind)}{items && ' · ' + items.length}</Button>
         </footer>
       </>}

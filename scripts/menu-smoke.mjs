@@ -20,8 +20,8 @@ export async function checkMenu({page,css,shot,waitSave}) {
       'Menu outside '+width+' × '+height+': '+JSON.stringify(rect));
     return rect;
   }
-  const session = id => page.evaluate(id=>window.renderView('zh',id),id);
-  await session('menu-check');
+  const project = id => page.evaluate(id=>window.renderView('zh',id),id);
+  await project('menu-check');
   await css('.mi-welcome').waitFor();
   await open(267,220);
   assert.deepEqual(await root.locator('[data-category]').evaluateAll(all=>all.map(x=>x.dataset.category)),
@@ -112,7 +112,7 @@ export async function checkMenu({page,css,shot,waitSave}) {
   await press('?');
   await css('.mi-dialog-shortcuts .mi-use-hint').waitFor();
   await press('Escape');
-  await session('test-1');
+  await project('test-1');
   await css('.mi-welcome').waitFor();
   console.log('Menu checks passed. Hover, click, keyboard, search, scrolling, edge positions and compact mode.');
 }

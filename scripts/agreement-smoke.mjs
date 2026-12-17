@@ -129,6 +129,9 @@ export async function checkAgreement({page,css,shot,btn}) {
   await dialog.getByRole('alert').waitFor();
   assert.equal(await css('.mi-stage').count(),0);
   await agree.click();
+  await css('.mi-projects').waitFor();
+  assert.equal(await css('.mi-stage').count(),0);
+  await page.evaluate(()=>window.renderView('zh','test-1'));
   await css('.mi-welcome').waitFor();
   page.off('request',watch);
   await page.reload();

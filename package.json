@@ -17,7 +17,7 @@
     "build": "node scripts/build.mjs",
     "check": "node scripts/build.mjs --check",
     "test": "node --test test/*.test.mjs",
-    "test:browser": "node scripts/browser.mjs",
+    "test:browser": "node scripts/browser.mjs && node scripts/browser.mjs --projects && node scripts/browser.mjs --capabilities",
     "prepack": "npm run build"
   },
   "engines": { "dsh": ">=0.2.1-rc.2", "node": ">=22" },

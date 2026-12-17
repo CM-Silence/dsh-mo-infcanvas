@@ -1,8 +1,9 @@
+import { wirePath } from './wire-path.js';
 import { clamp, generating, MAX_ZOOM, MIN_ZOOM, output, sockets } from '../lib/graph.js';
 import { flowNode, ports } from '../lib/flows.js';
 import { arms, ENTRY, EXEC, execPort } from '../lib/control.js';
 import { specFor, wired } from '../lib/tools.js';
-import { combining, parameter, partKey, portOf } from '../lib/fields.js';
+import { combining, ignoredFields, parameter, partKey, portOf } from '../lib/fields.js';
 
 export const WIDTH = 298;
 export const COMPACT_WIDTH = 52;
@@ -88,7 +89,8 @@ function measure(node, index) {
   }
   if (!generating(node)) return { pins: new Map(), height: node.kind === 'text' ? 206 :
     node.asset ? node.kind==='audio'?182:290 : 258 };
-  const refs = sockets(node).filter(k => k !== 'text');
+  const refs = sockets(node).filter(k => k !== 'text' &&
+    (k!=='audio' || node.kind!=='video' || index?.videoAudio?.has(node.id)));
   const pins = new Map(refs.map((k,i) => [k,PIN_Y + ROW * i]));
   const top = PIN_Y + (refs.length - 1) * ROW + 15;
   pins.set('text',top + 64);
@@ -100,9 +102,10 @@ function measure(node, index) {
   for (const port of wired) if (!fields.some(f => f.port === port)) visible.push({ port, unsupported: true });
   prompts.forEach((field,i)=>pins.set(field.port,top + 176 + i*112));
   visible.forEach((field,i) => pins.set(field.port,top + 172 + prompts.length*112 + i * 40));
+  const ignored=index?.fields.has(node.id) && !index.issues.has(node.id) ? ignoredFields(node,fields) : [];
   const height = top + 200 + prompts.length*112 + visible.length * 40 + (output(node) ? node.kind === 'audio' ? 61 : 169 : 0)
-    + (index?.issues.has(node.id) ? 34 : 0);
-  return { pins, height, top, fields:options, prompts, visible };
+    + (index?.issues.has(node.id) || ignored.length ? 34 : 0);
+  return { pins, height, top, fields:options, prompts, visible, ignored };
 }
 export const heightOf = (n,index) => layoutOf(n,index).height;
 
@@ -239,46 +242,72 @@ export function socketPoint(node, side, port, index) {
   const y=(side==='out' ? layout.outs?.get(port) ?? layout.out : layout.pins.get(port)) ?? PIN_Y;
   return { x: node.x + (side === 'out' ? widthOf(node) : 0), y: node.y + y };
 }
-export function curve(a, b) {
+export function curve(a, b, clip) {
   const reach = clamp(Math.abs(a.x - b.x) * .46 + Math.abs(a.y - b.y) * .14, 52, 320);
   const dx = b.x>a.x ? Math.min(reach,(b.x-a.x)/2) : reach;
-  return 'M' + a.x + ',' + a.y + ' C' + (a.x + dx) + ',' + a.y + ' ' + (b.x - dx) + ',' + b.y + ' ' + b.x + ',' + b.y;
+  const pen=wirePath(clip);
+  pen.cubic(a.x,a.y,a.x+dx,a.y,b.x-dx,b.y,b.x,b.y);
+  return pen.path;
 }
 // A wire skipping a column should still be visible and selectable. For
 // forward runs, look for the nearest clear horizontal lane between cards.
 // Keep normal short links and freehand drags as the original cubic curve.
 export function wireRoute(a,b,nodes,index) {
-  let x=(a.x+b.x)/2,y=(a.y+b.y)/2;
-  const direct=()=>({x,y,path:curve(a,b)});
-  const width=b.x-a.x;
-  if(width<WIDTH+88) return direct();
-  let left=b.x,right=a.x,blocked=false;
-  const intervals=[];
-  for(const n of nodes) {
-    if(n.x<a.x+44 || n.x+widthOf(n)>b.x-44) continue;
-    const top=n.y-18,bottom=n.y+heightOf(n,index)+18;
-    left=Math.min(left,n.x);
-    right=Math.max(right,n.x+widthOf(n));
-    intervals.push([top,bottom]);
-    // Monotonic curves stay between their endpoints. Avoid detouring
-    // distant wires with no overlap in either dimension.
-    if(Math.max(a.y,b.y)>top && Math.min(a.y,b.y)<bottom) blocked=true;
+  return wireRouter(nodes,index)(a,b);
+}
+
+// Many wires start and end on the same columns. Build sorted obstacle
+// intervals once per column pair, with a bounded cache for irregular layouts.
+export function wireRouter(nodes,index,clip) {
+  let boxes;
+  const spans=new Map();
+  function corridor(from,to) {
+    const key=from+':'+to;
+    if(spans.has(key)) return spans.get(key);
+    boxes ||= nodes.map(n=>({left:n.x,right:n.x+widthOf(n),top:n.y-18,bottom:n.y+heightOf(n,index)+18}))
+      .sort((a,b)=>a.top-b.top);
+    let left=to,right=from;
+    const lanes=[];
+    for(const box of boxes) {
+      if(box.left<from+44 || box.right>to-44) continue;
+      left=Math.min(left,box.left);
+      right=Math.max(right,box.right);
+      const last=lanes.at(-1);
+      // Touching boundaries still permit a wire exactly between the cards.
+      if(last && box.top<last.bottom) last.bottom=Math.max(last.bottom,box.bottom);
+      else lanes.push({top:box.top,bottom:box.bottom});
+    }
+    const data={left,right,lanes};
+    if(spans.size<64) spans.set(key,data);
+    return data;
   }
-  if(!blocked) return direct();
-  intervals.sort((a,b)=>a[0]-b[0]);
-  let lo=y,hi=y;
-  for(const [min,max] of intervals) if(min<hi && max>hi) hi=max;
-  for(let i=intervals.length-1;i>=0;i--) {
-    const [min,max]=intervals[i];
-    if(max>lo && min<lo) lo=min;
+  function firstAbove(lanes,y) {
+    let low=0,high=lanes.length;
+    while(low<high) {
+      const middle=(low+high)>>>1;
+      if(lanes[middle].bottom<=y) low=middle+1;
+      else high=middle;
+    }
+    return lanes[low];
   }
-  y=y-lo<=hi-y ? lo : hi;
-  const p=Math.min(a.x+60,left-12),q=Math.max(b.x-60,right+12);
-  x=(p+q)/2;
-  const u=(a.x+p)/2,v=(b.x+q)/2;
-  const path='M'+a.x+','+a.y+' C'+u+','+a.y+' '+u+','+y+' '+p+','+y+
-    ' H'+q+' C'+v+','+y+' '+v+','+b.y+' '+b.x+','+b.y;
-  return {x,y,path};
+  return (a,b)=>{
+    let x=(a.x+b.x)/2,y=(a.y+b.y)/2;
+    const direct=()=>({x,y,path:curve(a,b,clip)});
+    if(b.x-a.x<WIDTH+88) return direct();
+    const {left,right,lanes}=corridor(a.x,b.x);
+    const crossing=firstAbove(lanes,Math.min(a.y,b.y));
+    if(!crossing || crossing.top>=Math.max(a.y,b.y)) return direct();
+    const middle=firstAbove(lanes,y);
+    if(middle && middle.top<y) y=y-middle.top<=middle.bottom-y ? middle.top : middle.bottom;
+    const p=Math.min(a.x+60,left-12),q=Math.max(b.x-60,right+12);
+    x=(p+q)/2;
+    const u=(a.x+p)/2,v=(b.x+q)/2;
+    const pen=wirePath(clip);
+    pen.cubic(a.x,a.y,u,a.y,u,y,p,y);
+    pen.horizontal(p,y,q);
+    pen.cubic(q,y,v,y,v,b.y,b.x,b.y);
+    return {x,y,path:pen.path};
+  };
 }
 export function conversionSpot(index,source,target,port,out) {
   const a=socketPoint(source,'out',out || source.kind,index), b=socketPoint(target,'in',port,index);

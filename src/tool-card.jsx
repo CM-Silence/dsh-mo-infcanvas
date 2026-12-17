@@ -1,4 +1,5 @@
 import React from 'react';
+import { VersionSelector } from './version-selector.jsx';
 import { bindEnum, MAX_PROMPT, output } from '../lib/graph.js';
 import { activeInput, MAX_ARMS, multiple, specFor } from '../lib/tools.js';
 import { sameBinding, toolValue, wireAt } from '../lib/fields.js';
@@ -209,7 +210,7 @@ export function ToolCard({ui,node,layout,Preview}) {
       <Icon name="warning" size={14}/><span>{t(issue)}</span>
     </div>}
   </>;
-  const info=node.kind!=='text' && !spec.run ? resultLabel : node.dirty && result?t('dirty'):spec.run?t(spec.run==='llm'?'defaultAI':'localOnlyTask'):
+  const info=node.kind!=='text' && !spec.run ? resultLabel : graph.stale.has(node.id) && result?t('staleBadge'):node.dirty && result?t('dirty'):spec.run?t(spec.run==='llm'?'defaultAI':'localOnlyTask'):
     data.text.length+' / '+MAX_PROMPT;
   return <>
     {!spec.media && !spec.conditional && <span className="mi-tool-hint">{t(spec.group)}</span>}
@@ -222,8 +223,7 @@ export function ToolCard({ui,node,layout,Preview}) {
       <Icon name="warning" size={14}/><span>{t(issue)}</span>
     </div>}
     <div className="mi-run-row mi-tool-footer">
-      {spec.run && result && <Button icon="history" size={14} label={t('history')} onClick={()=>ui.dialog('history',node.id)}>
-        {node.results.length}</Button>}
+      {spec.run && <VersionSelector ui={ui} node={node}/>}
       {hasText && <>
         <Button icon="copy" size={14} label={t('copyText')} onClick={async()=>{
           try {await navigator.clipboard.writeText(data.text);editor.notify('copied');}

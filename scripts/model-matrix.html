@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'; form-action 'none'; base-uri 'none'">
+<title>模型能力对照表 · Anything × InfCanvas</title>
+<style>
+*{box-sizing:border-box}
+:root{font:15px/1.6 system-ui,"Microsoft YaHei",sans-serif;color:#142d38;background:#f4f6f5;--line:#dce4e3;--ink:#163845;--green:#12654e}
+body,h1,h2,p{margin:0}
+main,header>div{width:min(1220px,93vw);margin:auto}
+header{background:#102e3a;color:white;padding:32px 0 36px}
+header>div{display:flex;align-items:flex-end;justify-content:space-between;gap:1rem}
+.brand{font-size:12px;font-weight:650;color:#94e3c4;letter-spacing:.14em}
+h1{font-size:clamp(25px,3vw,37px);line-height:1.35;margin:.35rem 0 .6rem;font-weight:700}
+header p{color:#d3e3e6;font-size:14px}
+header aside{white-space:nowrap;text-align:right;font-size:13px;color:#c9e1df}
+main{padding:24px 0 64px}
+button,select,input{font:inherit;min-width:0;border-radius:8px;border:1px solid #cbd6d8;padding:8px 12px;background:white;color:var(--ink)}
+button,select,summary{cursor:pointer}
+button:hover,select:hover{border-color:#217559}
+input:focus-visible,select:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid #1d9589;outline-offset:2px}
+button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}
+details{padding:15px 20px;background:white;border:1px solid var(--line);border-radius:14px}
+summary{font-size:16px;font-weight:650}
+summary small{margin-left:10px;font-size:13px;color:#526975;font-weight:400}
+label{font-size:13px;font-weight:600;display:flex;flex-flow:column;gap:6px}
+label input,label select{font-weight:400;font-size:14px}
+.grid{display:grid;grid-template-columns:1.25fr 1fr 1fr 1.1fr;gap:14px;margin:14px 0}
+#result{border-left:3px solid #158063;padding:8px 12px;background:#eff9f4;color:#175641;font-size:14px;overflow-wrap:anywhere}
+#result.warn{border-color:#bf823d;color:#733e15;background:#fff7e7}
+.hint{font-size:13px;color:#506470;margin:10px 0 0}
+h2{font-size:21px;display:flex;align-items:center;gap:12px;margin:26px 0 12px}
+h2 span{font:500 14px system-ui;color:var(--green)}
+.bar,.chips{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.bar input{flex:1;min-width:min(260px,100%)}
+.chips{margin:12px 0 16px;gap:6px}
+.chips button{border-radius:30px;font-size:13px;padding:4px 12px}
+.chips button[aria-pressed=true]{background:#09664f;border-color:#09664f}
+#reset{font-size:14px;border:0;background:transparent;color:#186652}
+#reset:hover{text-decoration:underline}
+section{border:1px solid var(--line);border-radius:13px;background:white;overflow:clip}
+table{border-collapse:collapse;width:100%;table-layout:fixed;text-align:left;font-size:14px}
+th{background:#e4eceb;color:#405a63;font-size:13px;font-weight:600}
+th,td{padding:13px 15px;vertical-align:top;overflow-wrap:anywhere}
+td{border-top:1px solid #e5eceb}
+tbody tr:hover{background:#f7fbfa}
+td small{display:block;color:#546e77;font-size:12px;margin-top:3px}
+td code{font:500 13px/1.4 ui-monospace,Consolas,monospace}
+td strong{font-weight:600}
+.tag{display:inline-block;margin:1px 4px 4px 0;border-radius:5px;font-size:12px;line-height:1.65;padding:2px 7px;width:fit-content}
+.image{color:#135a47;background:#e0f4e9}
+.audio{color:#854516;background:#fcf0da}
+.video{color:#444f9a;background:#eeeeff}
+.extra{font-size:11px;color:#83561f;background:#fff2dc;padding:1px 5px;border-radius:4px;vertical-align:1px;margin-right:4px}
+#empty{text-align:center;padding:36px 8px;color:#4d686c}
+footer{font-size:13px;color:#526771;margin-top:16px}
+a{color:#08614f}
+@media(max-width:850px){.grid{grid-template-columns:1fr 1fr}header>div{display:block}header aside{text-align:left;margin-top:10px}th,td{padding:11px 9px}}
+@media(max-width:660px){.grid{grid-template-columns:1fr;gap:8px}main{padding-top:14px}details{padding:12px 14px}
+header{padding:20px 0}summary small{display:block;margin:4px 0}table,tbody,tr,td{display:block}thead{display:none}tr{padding:12px;border-top:1px solid var(--line)}
+tr:first-child{border-top:0}td{padding:3px 0;border:none}td small{display:inline-block;padding-right:6px}.bar button{font-size:13px;padding:6px 11px}.bar select{max-width:100%}.bar input{flex-basis:100%}
+h2{font-size:19px;flex-wrap:wrap}.hint{font-size:12px}}
+@media print{header{background:white;padding:0}header,header p,header aside,.brand{color:black}.bar,.chips,details{display:none}tr{break-inside:avoid}main{width:100%}}
+</style>
+<header><div>
+<div><div class="brand">ANYTHING &nbsp; × &nbsp; INFCANVAS</div>
+<h1>模型能力对照表</h1>
+<p id="summary"></p></div>
+<aside>规则核对于 2026-12-17<br>离线使用 · 不发送请求</aside>
+</div></header>
+<main>
+<details open>
+<summary>试一下模型名 <small>使用 Anything 里相同的匹配规则</small></summary>
+<div class="grid">
+<label>模型 ID<input id="model" value="ep-example" placeholder="填写实际模型 ID" maxlength="512" autocomplete="off"></label>
+<label>显示别名（可选）<input id="alias" value="Seedance 2.5 Flash" maxlength="512" autocomplete="off"></label>
+<label>类型与协议<select id="protocol"></select></label>
+<label>服务地址类型<select id="endpoint"><option value="">兼容服务或私有部署</option><option value="https://api.openai.com/v1">OpenAI 官方</option><option value="https://generativelanguage.googleapis.com">Gemini API 官方</option></select></label>
+</div>
+<div role="status" id="result"></div>
+<p class="hint">此处仅预览匹配建议。应用时，在 DSH 设置中编辑提供商，展开「自定义设置 → 模型目录」，点「一键配置画布」并保存。画布会再核对协议和启用的输入。</p>
+</details>
+<h2>画布入口 <span id="count" aria-live="polite"></span></h2>
+<div class="bar" id="types">
+<input type="search" id="search" placeholder="搜索模型、协议、服务商或能力" aria-label="搜索模型、协议、服务商或能力" autocomplete="off">
+<select id="origin" aria-label="条目来源"><option value="">全部来源</option><option value="preset">内置预设</option><option value="example">额外示例</option></select>
+<button id="reset">清除筛选</button>
+</div>
+<div class="chips" id="features" aria-label="同时满足所选能力"></div>
+<section>
+<table><thead><tr><th style="width:25%">模型 ID</th><th style="width:21%">服务与协议</th><th style="width:32%">可用操作</th><th>输入与时长限制</th></tr></thead><tbody id="rows"></tbody></table>
+<div id="empty" hidden>没有符合全部条件的模型。试试减少筛选条件。</div>
+</section>
+<footer>
+<p>表格从 Anything 预设和本机模拟配置读取，可同时选择多项能力。参考数是单项上限，各项不一定可以同时使用。时长指生成视频的上限。实际服务还可能限制格式、账号权限和可用地区。</p>
+<p>额外示例用于展示配置效果。请按提供商目录填写真实 ID。ComfyUI 工作流需手动声明输入。关于模型依据、蒙版格式与下线日期，请查阅<a href="CANVAS-CAPABILITIES.md">模型适配说明</a>。</p>
+</footer>
+</main>
+<script>
+'use strict';
+/*CONTRACT*/
+const rows=/*ROWS*/;
+const $=id=>document.getElementById(id);
+const el=(tag,value,cls)=>{
+  const n=document.createElement(tag);
+  if(value!==undefined)n.textContent=value;
+  if(cls)n.className=cls;
+  return n;
+};
+const contract=createCanvasContract();
+const kinds={image:'图片',video:'视频',audio:'音频'};
+const names={inpaint:'局部重绘',outpaint:'扩图',multi_image:'多图参考',first_frame:'首帧',last_frame:'仅尾帧',
+  first_last_frames:'首尾帧',video:'参考视频',audio:'参考音频',layout:'区域构图',edit:'图生图',reference:'主体或风格参考',negative:'负向提示词'};
+const tag=(r,key)=>key==='negative'&&r.negativeMode==='prompt'?'负向词并入主提示词':
+  key==='generate'?({image:'文生图',video:'文生视频',audio:'文字生成音频'})[r.kind]:names[key]||key;
+const normalize=value=>value.normalize('NFKC').toLowerCase().replace(/[\s./:_()-]+/g,'');
+const builtins=rows.filter(r=>!r.extra);
+$('summary').textContent=builtins.length+' 条预设 · '+new Set(builtins.map(r=>r.model)).size+' 个不同模型 ID · '+(rows.length-builtins.length)+' 个额外示例';
+const protocols=new Set(['image/openai-images','video/seedance-ark','image/comfyui','video/comfyui-video','audio/comfyui-audio']);
+for(const r of rows)protocols.add(r.kind+'/'+r.protocol);
+for(const value of [...protocols].sort()){
+  const [kind,protocol]=value.split('/');
+  $('protocol').add(new Option(kinds[kind]+' · '+protocol,value));
+}
+$('protocol').value='video/seedance-ark';
+function preview(){
+  const [kind,protocol]=$('protocol').value.split('/');
+  const model=$('model').value.trim(), name=$('alias').value.trim(), base=$('endpoint').value;
+  const hit=contract.matchCanvasCapabilities(kind,model,name,protocol,base);
+  const retired=contract.canvasRetiredOn(kind,model,base);
+  const result=$('result');
+  result.className=hit?'':'warn';
+  if(!hit){
+    result.textContent=retired?'此官方接口已于 '+retired+' 停用该型号，请更换模型。':
+      protocol.startsWith('comfyui')?'工作流的输入由插槽决定，请按工作流手动设置。':
+      !model?'请输入实际模型 ID。':'未能确认。请检查类型、型号、版本以及别名是否冲突。批量匹配会保留原有配置。';
+    return;
+  }
+  const tags=[hit.profile];
+  if(hit.generate)tags.push(tag({kind},'generate'));
+  if(hit.images)tags.push('参考图 ≤ '+hit.images);
+  if(hit.mask)tags.push('蒙版需编辑接口');
+  if(hit.layout)tags.push('区域构图');
+  if(hit.firstFrame)tags.push('首帧');
+  if(hit.tailFrame)tags.push('仅尾帧');
+  if(hit.lastFrame)tags.push('首尾帧');
+  if(hit.videos)tags.push('视频 ≤ '+hit.videos);
+  if(hit.audios && (kind==='audio'||contract.canvasVideoTransport(protocol,hit.profile)))tags.push('音频 ≤ '+hit.audios);
+  if(hit.maxReferences)tags.push('素材合计 ≤ '+hit.maxReferences);
+  if(hit.duration)tags.push('最长 '+hit.duration+' 秒');
+  if(hit.audioNeedsVisual)tags.push('音频需搭配图片或视频');
+  result.textContent=tags.join('　·　');
+}
+// Do not let the sample deployment's alias conflict with the first custom ID.
+let sampleAlias=true;
+$('alias').addEventListener('input',()=>{sampleAlias=false;});
+$('model').addEventListener('input',()=>{
+  if(sampleAlias)$('alias').value='';
+  sampleAlias=false;
+});
+for(const field of ['model','alias','protocol','endpoint'])$(field).addEventListener('input',preview);
+preview();
+let kind='';
+const chosen=new Set();
+function button(group,label,id,click){
+  const node=el('button',label);
+  node.dataset.key=id;
+  node.onclick=click;
+  $(group).append(node);
+}
+for(const [key,label] of Object.entries({'':'全部',...kinds})){
+  button('types',label,key,()=>{kind=key;render();});
+}
+$('types').append($('search'),$('origin'),$('reset'));
+for(const [key,label] of Object.entries(names)){
+  button('features',label,key,()=>{if(chosen.has(key))chosen.delete(key);else chosen.add(key);render();});
+}
+function info(r){
+  const notes=[],l=r.limits||{};
+  if(r.images)notes.push('图 '+r.images+(r.local?'':'（网址）'));
+  if(r.videos)notes.push('视频 '+r.videos);
+  if(r.audios)notes.push('音频 '+r.audios+'（网址）');
+  if(l.maxReferences)notes.push('合计 '+l.maxReferences);
+  if(l.duration)notes.push(l.duration+' 秒');
+  const extra=[];
+  if(r.maskFormat)extra.push(({alpha:'透明区重绘',white:'白色区重绘',black:'黑色区重绘'})[r.maskFormat]);
+  if(l.frameDuration)extra.push('首尾帧 ≤ '+l.frameDuration+' 秒');
+  if(l.multiVideoDuration)extra.push('多视频 ≤ '+l.multiVideoDuration+' 秒');
+  if(l.frameResolution)extra.push('首尾帧 '+l.frameResolution);
+  if(l.audioNeedsVisual)extra.push('音频需搭配图片或视频');
+  if(l.videoBudget)extra.push('秒数 + 参考视频数 ≤ '+l.videoBudget);
+  if(r.modes?.reference>1)extra.push('参考模式 ≤ '+r.modes.reference+' 张');
+  if(r.profile==='Kling 2.6' && r.videos)extra.push('视频参考需首帧');
+  if(!r.images&&!r.videos&&!r.audios)extra.push('仅文字输入');
+  return [notes.join(' · ')||'—',extra.join('，')];
+}
+for(const r of rows){
+  r.tags=new Set(r.features);
+  if(r.modes?.reference>1)r.tags.add('multi_image');
+  if(r.negative)r.tags.add('negative');
+  r.search=normalize([r.model,r.name,r.provider,r.protocol,r.profile,...[...r.tags].map(k=>tag(r,k))].join(' '));
+}
+rows.sort((a,b)=>Object.keys(kinds).indexOf(a.kind)-Object.keys(kinds).indexOf(b.kind)||Number(a.extra)-Number(b.extra));
+function render(){
+  const scope=$('origin').value;
+  const query=normalize($('search').value);
+  for(const b of $('types').querySelectorAll('[data-key]'))b.setAttribute('aria-pressed',String(b.dataset.key===kind));
+  for(const b of $('features').querySelectorAll('button'))b.setAttribute('aria-pressed',String(chosen.has(b.dataset.key)));
+  const frag=document.createDocumentFragment();
+  let total=0;
+  for(const r of rows){
+    if((kind&&r.kind!==kind)||(scope&&r.extra!==(scope==='example'))||
+       !r.search.includes(query)||[...chosen].some(f=>!r.tags.has(f)))continue;
+    const tr=el('tr'),id=el('td'),path=el('td'),badges=el('td');
+    id.append(el('code',r.model));
+    const sub=el('small');
+    if(r.extra)sub.append(el('span','示例','extra'));
+    sub.append(kinds[r.kind]+' · '+r.profile);
+    id.append(sub);
+    path.append(el('strong',r.provider),el('small',r.protocol));
+    for(const f of r.tags)badges.append(el('span',tag(r,f),'tag '+r.kind));
+    const [main,note]=info(r);
+    const limits=el('td',main);
+    if(note)limits.append(el('small',note));
+    tr.append(id,path,badges,limits);
+    frag.append(tr);
+    total++;
+  }
+  $('count').textContent=total+' / '+rows.length+' 条';
+  $('empty').hidden=total>0;
+  $('rows').replaceChildren(frag);
+}
+$('reset').onclick=()=>{kind='';chosen.clear();$('search').value='';$('origin').value='';render();};
+$('search').oninput=render;
+$('origin').onchange=render;
+render();
+</script>
+</html>

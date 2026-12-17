@@ -141,10 +141,10 @@ test('assistant execution routes preserve named ports, reject occupied Start, mi
   assert.throws(()=>compileWorkflow({...args,routes:[{from:'s',to:'a',out:'exec:0'},{from:'a',to:'s'}]},emptyBoard(),catalog));
 });
 
-test('one owner library supports same-name confirmation, editing and removing presets and scoped assets across sessions',async t=>{
+test('one owner library supports same-name confirmation, editing and removing presets and scoped assets across projects',async t=>{
   const f=await fixture({acknowledged:true});t.after(f.close);
-  const send=async(method='GET',value,session='one',extra={})=>{
-    const response=await fetch(f.origin+'/api/mo-infcanvas/templates?language=zh&session='+session,{
+  const send=async(method='GET',value,project='one',extra={})=>{
+    const response=await fetch(f.origin+'/api/mo-infcanvas/templates?language=zh&workflow='+(await f.project(project)).id,{
       method,headers:{'x-mo-infcanvas':'1','content-type':'application/json',...extra},body:JSON.stringify(value)
     });
     const out=await response.json();
@@ -154,10 +154,17 @@ test('one owner library supports same-name confirmation, editing and removing pr
   assert.equal((await send('GET',undefined,'one',{origin:'https://invalid.example'})).status,403);
   const original=await send();
   assert.equal(original.items.length,9);
-  const upload=await fetch(f.origin+'/api/mo-infcanvas/upload?session=one&kind=image',{method:'POST',headers:{'x-mo-infcanvas':'1'},body:png});
+  const upload=await fetch(f.origin+'/api/mo-infcanvas/upload?workflow='+(await f.project('one')).id+'&kind=image',{method:'POST',headers:{'x-mo-infcanvas':'1'},body:png});
   const {asset}=await upload.json();assert.ok(asset);
+  const uploadRegion=async()=>{
+    const response=await fetch(f.origin+'/api/mo-infcanvas/upload?workflow='+(await f.project('one')).id+'&kind=image',
+      {method:'POST',headers:{'x-mo-infcanvas':'1'},body:png});
+    return (await response.json()).asset;
+  };
+  const pads={left:12,right:0,top:0,bottom:18};
+  const region={mode:'outpaint',format:'alpha',source:asset,mask:await uploadRegion(),base:await uploadRegion(),pads};
   const src={...createNode('image','source',p,catalog),asset};
-  const gen={...createNode('image','generate',p,catalog),prompt:'night',results:[{asset:'ignored.png',model:'m',time:1}]};
+  const gen={...createNode('image','generate',p,catalog),prompt:'night',region,results:[{asset:'ignored.png',model:'m',time:1}]};
   const board={...emptyBoard(),nodes:[src,gen],variables:[{id:uid(),title:'source',kind:'image',value:{asset,url:'',name:'test'}}]};
   const save={board,title:' Example ',revision:0,description:'selected'};
   const first=await send('PUT',save);
@@ -181,8 +188,15 @@ test('one owner library supports same-name confirmation, editing and removing pr
   assert.equal(copy.variables[0].value.asset,target);
   const again=await send('POST',materialize,'two');
   assert.equal(again.board.nodes[0].asset,target);
-  const file=(id,scope)=>fetch(f.origin+'/api/mo-infcanvas/file?session='+scope+'&kind=image&id='+id);
+  const file=async(id,scope)=>fetch(f.origin+'/api/mo-infcanvas/file?workflow='+(await f.project(scope)).id+'&kind=image&id='+id);
   assert.deepEqual(Buffer.from(await (await file(target,'two')).arrayBuffer()),png);
+  const imported=copy.nodes[1].region;
+  assert.equal(imported.source,target);
+  assert.deepEqual(imported.pads,pads);
+  for (const key of ['mask','base']) {
+    assert.notEqual(imported[key],region[key]);
+    assert.deepEqual(Buffer.from(await (await file(imported[key],'two')).arrayBuffer()),png);
+  }
   assert.equal((await file(asset,'two')).status,404);
   assert.equal((await file(target,'three')).status,404);
   const base=original.items[0];

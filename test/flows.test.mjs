@@ -1,12 +1,23 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { inspect, uid, readBoard, requestFor, makeCall } from '../lib/graph.js';
+import { inspect, uid, readBoard, requestFor, makeCall, planRun } from '../lib/graph.js';
 import { enumEntries, textOutput } from '../lib/fields.js';
+import { deep } from './deep-fixture.mjs';
 import { isCall, startOf, returnOf, sheet } from '../lib/flows.js';
 import { compileWorkflow, inspectWorkflow } from '../lib/workflows.js';
 import { catalog, p, rect, setup, t, wire } from './workflow-fixture.mjs';
 import { changeInterface, makePort } from '../src/flow-editor.js';
 import { heightOf, socketPoint } from '../src/layout.js';
+
+test('scalar evaluation of a 1961-node graph is independent of storage order',()=>{
+  for(const reverse of [true,false]) {
+    const graph=deep(490,4,reverse);
+    const index=inspect(graph,catalog);
+    assert.equal(index.runtime.nodes.size,1961);
+    assert.equal(textOutput(index,'call3','p_out'),'hello');
+    assert.deepEqual(planRun(graph,catalog,['call3']),[]);
+  }
+});
 
 test('folding cuts exactly the boundary, deduplicates fan-out and preserves global and local variables',test=>{
   const {e,declare,add,set,link,fold,val}=setup(test);

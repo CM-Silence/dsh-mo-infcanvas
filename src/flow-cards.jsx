@@ -12,16 +12,22 @@ const show=(kind,value,t)=>kind==='boolean' && value ? t(value) : value;
 
 export function Reader({ui,node,Pin}) {
   const {editor,t}=ui;
-  const variable=editor.variableOf(node);
+  const [choosing,choose]=React.useState(false);
+  const current=editor.declarations.byId.get(node.variableId);
+  const variable=current?.node;
   const issue=editor.graph.issues.get(node.id);
   const value=displayValue(node.kind,editor.variableValue(node.variableId),t);
   const name=variable?.title || node.title;
-  const options=editor.variables.filter(v=>canRead(v.node,node));
+  // Only the focused picker needs a full option list. Hundreds of readers
+  // can otherwise multiply hundreds of identical native options.
+  const options=choosing ? editor.variables.filter(v=>canRead(v.node,node)) : current?[current]:[];
+  const available=!!current || editor.variables.some(v=>canRead(v.node,node));
   return <>
     <Button icon="readVariable" size={16} label={t('locateVariable')} disabled={!variable}
       onClick={()=>ui.locate(node.variableId)}/>
     <strong title={t('readNamed').replace('{name}',()=>name)}>{name}</strong>
-    <select value={variable?node.variableId:''} aria-label={t('readVariable')} title={t('readVariable')} disabled={editor.locked || !options.length}
+    <select value={variable?node.variableId:''} aria-label={t('readVariable')} title={t('readVariable')} disabled={editor.locked || !available}
+      onPointerDown={()=>choose(true)} onFocus={()=>choose(true)} onBlur={()=>choose(false)}
       onChange={e=>editor.bindReader(node.id,e.target.value)}>
       {!variable && <option value="" disabled>{t('missingVariable')}</option>}
       {options.map(v=><option key={v.key} value={v.key}>{v.global?t('mainCanvas')+' · ':''}{v.node.title}</option>)}

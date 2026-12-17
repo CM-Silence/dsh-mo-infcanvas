@@ -1,10 +1,14 @@
 // DSH built-in locales, one complete row per UI string.
 import { LANGUAGES as languages } from '../lib/terms.js';
 import { templateRows } from '../lib/template-list.js';
+import { projectRows } from './project-strings.js';
+import { capabilityRows } from './capability-strings.js';
 import { termsRows } from './agreement-strings.js';
 const rows = `tab|InfCanvas|InfCanvas|InfCanvas|InfCanvas|InfCanvas|InfCanvas|InfCanvas|InfCanvas
 language|zh|en|ja|es|fr|de|ru|pt
 ${termsRows}
+${projectRows}
+${capabilityRows}
 numberBoolean|数字转布尔|Number to boolean|数値から真偽値|Número a booleano|Nombre en booléen|Zahl in Wahrheitswert|Число в логику|Número em booleano
 booleanNumber|布尔转数字|Boolean to number|真偽値から数値|Booleano a número|Booléen en nombre|Wahrheitswert in Zahl|Логика в число|Booleano em número
 textBoolean|文本转布尔|Text to boolean|テキストから真偽値|Texto a booleano|Texte en booléen|Text in Wahrheitswert|Текст в логику|Texto em booleano
@@ -396,8 +400,8 @@ saved|已保存|Saved|保存済み|Guardado|Enregistré|Gespeichert|Сохран
 saving|保存中|Saving|保存中|Guardando|Enregistrement|Speichert|Сохранение|Salvando
 export|导出工作流|Export workflow|ワークフローを書き出す|Exportar flujo|Exporter le flux|Ablauf exportieren|Экспорт схемы|Exportar fluxo
 import|导入工作流|Import workflow|ワークフローを読み込む|Importar flujo|Importer le flux|Ablauf importieren|Импорт схемы|Importar fluxo
-importHint|替换当前画布？可以撤销。素材文件仅在原会话可用。|Replace the canvas? This can be undone. Files stay in the original session.|置き換えますか？元に戻せます。素材は元のセッションのみで使えます。|¿Reemplazar? Se puede deshacer. Los archivos quedan en la sesión original.|Remplacer le canevas ? Action réversible. Les fichiers restent dans la session initiale.|Ersetzen? Rückgängig möglich. Dateien bleiben in der ursprünglichen Sitzung.|Заменить холст? Действие обратимо. Файлы остаются в исходном сеансе.|Substituir? É possível desfazer. Os arquivos ficam na sessão original.
-exportHint|工作流包含提示词和链接，不含媒体文件|Includes prompts and URLs. Media files stay in this session.|プロンプトと URL のみ。素材はセッションに残ります。|Incluye prompts y enlaces. No incluye archivos.|Inclut les prompts et liens, sans fichiers.|Mit Prompts und Links, ohne Mediendateien.|С запросами и ссылками, без файлов.|Inclui prompts e links, sem arquivos.
+importHint|替换当前画布？可撤销。素材文件仍保存在原项目目录。|Replace the canvas? This can be undone. Files stay in the original project.|置き換えますか？元に戻せます。素材は元のプロジェクトに残ります。|¿Reemplazar? Se puede deshacer. Los archivos quedan en el proyecto original.|Remplacer le canevas ? Action réversible. Les fichiers restent dans le projet initial.|Ersetzen? Rückgängig möglich. Dateien bleiben im ursprünglichen Projekt.|Заменить холст? Действие обратимо. Файлы остаются в исходном проекте.|Substituir? É possível desfazer. Os arquivos ficam no projeto original.
+exportHint|工作流包含提示词和链接，不含媒体文件|Includes prompts and URLs. Media files stay in this project.|プロンプトと URL のみ。素材はプロジェクトに残ります。|Incluye prompts y enlaces. No incluye archivos.|Inclut les prompts et liens, sans fichiers.|Mit Prompts und Links, ohne Mediendateien.|С запросами и ссылками, без файлов.|Inclui prompts e links, sem arquivos.
 shortcuts|快捷键与操作|Keyboard & mouse|ショートカットと操作|Teclado y ratón|Clavier et souris|Tastatur und Maus|Клавиши и мышь|Teclado e mouse
 zoom|以光标为中心缩放|Zoom at cursor|カーソル位置で拡大縮小|Zoom en el cursor|Zoom sur le pointeur|Am Zeiger zoomen|Масштаб у курсора|Zoom no cursor
 wheel|滚轮|Wheel|ホイール|Rueda|Molette|Mausrad|Колесо|Roda
@@ -430,7 +434,6 @@ emptySource|请补充上游素材或文字|Complete the connected source.|入力
 badReference|素材格式不受支持|Unsupported media format.|未対応の素材形式です|Formato no compatible.|Format incompatible.|Format nicht unterstützt.|Формат не поддерживается.|Formato incompatível.
 badGraph|工作流格式错误或包含循环|Invalid workflow or cyclic links.|ワークフローが無効または循環しています|Flujo no válido o cíclico.|Flux incorrect ou cyclique.|Ungültiger Ablauf oder Kreis.|Ошибка схемы или цикл.|Fluxo inválido ou cíclico.
 tooLarge|文件、文字或画布超出大小限制|File, text or canvas exceeds the limit.|サイズ制限を超えています|Se superó el límite de tamaño.|Taille limite dépassée.|Größenlimit überschritten.|Превышен лимит размера.|Limite de tamanho excedido.
-noSession|请先打开对话|Open a conversation first.|会話を開いてください|Abre una conversación.|Ouvrez une conversation.|Unterhaltung öffnen.|Откройте диалог.|Abra uma conversa.
 noAI|请在 DSH 中配置默认对话模型|Set a default chat model in DSH.|DSH で既定の会話モデルを設定してください|Configura un modelo de chat en DSH.|Définissez un modèle de chat DSH.|Standard-Chatmodell in DSH einrichten.|Настройте модель чата DSH.|Defina um modelo de conversa no DSH.
 aiFailed|优化未完成，原文已保留|Refinement failed. Original kept.|最適化できません。原文を保持しました|No se pudo mejorar. Se conservó el original.|Échec. Texte original conservé.|Optimierung fehlgeschlagen. Original bleibt.|Ошибка улучшения. Исходный текст сохранён.|Falha na otimização. Original preservado.
 fileMissing|素材已丢失，请重新导入或生成|File missing. Import or generate it again.|素材がありません。再読み込みまたは再生成してください|Falta el archivo. Vuelve a importarlo o generarlo.|Fichier absent. Importez-le ou régénérez-le.|Datei fehlt. Erneut importieren oder erzeugen.|Файл не найден. Загрузите или создайте заново.|Arquivo ausente. Importe ou gere novamente.

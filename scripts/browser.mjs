@@ -7,11 +7,13 @@ import { checkControl } from './control-smoke.mjs';
 import { checkFlows } from './flows-smoke.mjs';
 import { checkTypes } from './typed-smoke.mjs';
 import { checkAgreement } from './agreement-smoke.mjs';
+import { checkProjects } from './projects-smoke.mjs';
+import { checkCapabilities } from './capabilities-smoke.mjs';
 import { checkMenu } from './menu-smoke.mjs';
 import { checkTools } from './tools-smoke.mjs';
 import { drawSamples, makeSamples } from './samples.mjs';
 
-const out = '.tmp-checks';
+const out = process.env.MI_SHOTS || '.tmp-checks';
 await mkdir(out, { recursive: true });
 const client = await readFile('lib/client.js');
 const testHost = await build({
@@ -20,20 +22,34 @@ const testHost = await build({
     import * as dom from 'react-dom';
     import {createRoot} from 'react-dom/client';
     const root = createRoot(document.getElementById('view'));
-    let slot, component, dictionaries, language = 'zh', session = 'test-1';
+    let slot, component, dictionaries, language = 'zh', session = 'host-1', mount = 0;
     const t = key => {
       if (!dictionaries[language][key]) throw new Error('Unknown translation ' + key);
       return dictionaries[language][key];
     };
     const ctx = {
+      get: name => name==='uiWorkspace' ? {
+        pickDirectory: () => window.testDirectory(),
+        listDirectory: () => window.testListing()
+      } : null,
       effect: fn => fn(),
       locale: { bind: () => t, register(_, value) { dictionaries = value; } },
       slots: { inject: (key, fn) => key === 'conversation.view' && fn(), register(options, render) { slot = options; component = render; } }
     };
-    window.renderView = (lang = language, id = session) => {
-      session = id; language = lang;
+    window.renderView = async (lang = language, title) => {
+      if (title) {
+        const workflow = await window.testProject(title);
+        localStorage.setItem('mo-infcanvas.active',workflow);
+        mount++;
+      }
+      language = lang;
       document.querySelector('#tab').textContent = slot.label();
-      root.render(React.createElement(component, { t, ...slot.inject(session) }));
+      dom.flushSync(()=>root.render(React.createElement(component,{key:mount,t,...slot.inject(session)})));
+    };
+    window.renderSession = id => {
+      session = id;
+      mount++;
+      return window.renderView();
     };
     window.__ModuleLoader__ = { load({id, factory}) {
       if (id !== 'dsh-mo-infcanvas') throw new Error(id);
@@ -56,9 +72,11 @@ nav{padding:0 24px;height:46px;flex:none;display:flex;gap:35px;align-items:cente
 <script src="/host.js"></script><script src="/client.js"></script></body></html>`;
 
 const samples = makeSamples();
+const projectOnly=process.argv.includes('--projects') || !!process.env.MI_PROJECTS_ONLY;
+const capabilityOnly=process.argv.includes('--capabilities');
 const controlOnly=!!process.env.MI_CONTROL_ONLY;
 const flowOnly=!!process.env.MI_FLOW_ONLY || controlOnly;
-const f = await fixture({ samples, acknowledged:flowOnly, serve(req,res) {
+const f = await fixture({ samples, acknowledged:flowOnly || projectOnly || capabilityOnly, serve(req,res) {
   const assets = { '/': html, '/host.js': testHost.outputFiles[0].contents, '/client.js': client };
   if (!Object.hasOwn(assets, req.url)) return false;
   res.writeHead(200, { 'Content-Type': req.url === '/' ? 'text/html' : 'text/javascript' }).end(assets[req.url]);
@@ -85,7 +103,7 @@ try {
     await page.mouse.move(...start); await page.mouse.down({ button });
     await page.mouse.move(...end,{ steps: 12 }); await page.mouse.up({ button });
   }
-  const waitSave = () => css('.mi-save.saved').waitFor();
+  const waitSave = () => css('.mi-save.saved').waitFor({state:'attached'});
   const disconnectText = async () => {
     const hit = css('.mi-wire[data-kind=text] .mi-wire-point');
     await page.mouse.click(...await point(hit),{ button:'right' });
@@ -125,8 +143,17 @@ try {
   }
   const savedSettings = type => page.evaluate(name => window.dispatchEvent(new Event(name)),
     type === 'image' ? 'mo-image-config-saved' : 'mo-anything-media-saved');
+  await page.exposeFunction('testProject',async title=>(await f.project(title)).id);
+  await page.exposeFunction('testDirectory',()=>f.home);
+  await page.exposeFunction('testListing',()=>({path:f.home,home:f.home,crumbs:[{name:'Home',path:f.home}],entries:[]}));
   await page.goto(f.origin);
+  if(capabilityOnly) {
+    await checkCapabilities({page,f,css,btn,shot,waitSave,point,drag,savedSettings});
+  } else if(projectOnly) {
+    await checkProjects({page,f,css,btn,shot,waitSave});
+  } else {
   if(!flowOnly) await checkAgreement({page,css,btn,shot});
+  else await page.evaluate(()=>window.renderView('zh','test-1'));
   await css('.mi-welcome').waitFor();
   const frames = await drawSamples(page,samples);
   if(!process.env.MI_MENU_ONLY && !controlOnly) await checkFlows({page,f,css,btn,shot,point,drag,waitSave});
@@ -287,7 +314,7 @@ try {
   assert.equal(await css('.mi-node:not(.mi-entry)').count(),3);
   await img.locator('[data-input=text] textarea').fill('静谧的蓝色山谷');
   await waitSave();
-  await page.evaluate(() => window.renderView('zh','session-2'));
+  await page.evaluate(() => window.renderView('zh','project-2'));
   await css('.mi-welcome').waitFor();
   {
   const many = structuredClone(f.images);
@@ -394,7 +421,7 @@ try {
   await sound.locator('.mi-generate').click();
   await page.waitForFunction(() => document.querySelector('.mi-node audio')?.duration > 0);
   await waitSave();
-  await page.evaluate(() => window.renderView('zh','session-3'));
+  await page.evaluate(() => window.renderView('zh','project-3'));
   await css('.mi-welcome').waitFor();
   await css('.mi-palette [data-kind=text]').click();
   await text.locator('textarea').fill('山谷清晨');
@@ -458,7 +485,6 @@ try {
   await css('.mi-dialog-settings .mi-primary').click();
   await waitSave();
   await page.reload();
-  await page.evaluate(() => window.renderView('zh','session-3'));
   await formatted.waitFor();
   assert.equal(await batch.inputValue(),'2');
   assert.equal(await formatted.locator('.mi-combined').innerText(),'中景 ｜ 2，薄雾，逆光。中景');
@@ -516,7 +542,7 @@ try {
   const exported = JSON.parse(workflow.toString());
   assert.equal(exported.nodes.length,5);
   assert.equal(exported.edges.length,2);
-  await page.evaluate(() => window.renderView('zh','session-import'));
+  await page.evaluate(() => window.renderView('zh','project-import'));
   await css('.mi-welcome').waitFor();
   await css('.mi-stage').focus();
   const picker = page.waitForEvent('filechooser');
@@ -535,7 +561,7 @@ try {
   await clip.waitFor();
   await waitSave();
 
-  await page.evaluate(() => window.renderView('zh','session-colors'));
+  await page.evaluate(() => window.renderView('zh','project-colors'));
   await css('.mi-welcome').waitFor();
   for (const [kind,model,blocked,ext] of [
     ['audio','remix','plain','mp3'],['video','clip-motion','clip-text','mp4']
@@ -579,7 +605,7 @@ try {
   });
   await img.locator('.mi-generate').click();
   await Promise.race([started, page.waitForTimeout(4000).then(()=>{throw Error('Job not dispatched');})]);
-  const ticket = await page.evaluate(()=>JSON.parse(sessionStorage.getItem('mo-infcanvas:job:test-1')));
+  const ticket = await page.evaluate(()=>JSON.parse(sessionStorage.getItem('mo-infcanvas:job:'+localStorage.getItem('mo-infcanvas.active'))));
   assert.deepEqual(Object.keys(ticket).sort(),['jobs','revision']);
   assert.equal(ticket.jobs.length,1);
   assert.deepEqual(Object.keys(ticket.jobs[0]).sort(),['id','job']);
@@ -589,8 +615,8 @@ try {
   await css('.mi-stop').waitFor({state:'detached'});
   await waitSave();
   assert.equal(f.calls.length,beforeResume + 1);
-  assert.equal(await page.evaluate(()=>sessionStorage.getItem('mo-infcanvas:job:test-1')),null);
-  assert.equal(await img.locator('[aria-label=历史结果]').innerText(),'2');
+  assert.equal(await page.evaluate(()=>sessionStorage.getItem('mo-infcanvas:job:'+localStorage.getItem('mo-infcanvas.active'))),null);
+  assert.equal(await img.locator('[aria-label=历史结果]').innerText(),'V2 / 2');
   await img.locator('[aria-label=历史结果]').click();
   await css('.mi-dialog-history').waitFor();
   await page.keyboard.press('Escape');
@@ -644,6 +670,8 @@ try {
   await shot('missing');
   assert.deepEqual(errors,[]);
   }
+  }
+  assert.deepEqual(errors,[]);
   console.log('Browser checks passed. Provider requests:',f.calls.length);
 } catch (error) {
   if (page) {

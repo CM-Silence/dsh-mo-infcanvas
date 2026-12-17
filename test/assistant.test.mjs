@@ -12,30 +12,24 @@ const edge = (from,to,port)=>({from,to,...(port && {port})});
 const recipe = { title:'山中', nodes:[intro, {id:'join',kind:'text',role:'join',parts:['','薄雾'],separator:'，'},still,scene],
   edges:[edge('intro','join','part:0'),edge('join','img'),edge('img','movie')] };
 
-test('assistant tools and skills are session-bound, return lossless JSON and never generate automatically',async t=>{
+test('assistant tools and guidance are private to the project, return lossless JSON and never generate automatically',async t=>{
   const f = await fixture({acknowledged:true});
   t.after(f.close);
-  const context = (id='only') => ({agent:{session:{id}},signal:new AbortController().signal});
-  const call = (name,args={},id)=>f.tools.get('mo_canvas_'+name).execute(args,context(id));
-  const api = async (method,params='',session='only',peer='owner') => {
-    const response = await fetch(f.origin+'/api/mo-infcanvas/assistant?session='+session+'&'+params,
+  const {assistant}=f.backend;
+  const project=await f.project('only');
+  const call=(name,args={})=>assistant.tools.get('mo_canvas_'+name).execute(args,{dir:project.dir,signal:new AbortController().signal});
+  const api = async (method,params='',title='only',peer='owner') => {
+    const response = await fetch(f.origin+'/api/mo-infcanvas/assistant?workflow='+(await f.project(title)).id+'&'+params,
       {method,headers:{'x-mo-infcanvas':'1','x-peer':peer}});
     return [response.status,await response.json()];
   };
   const draft = async ()=>(await api('GET'))[1].draft;
-  const board = () => fetch(f.origin+'/api/mo-infcanvas/board?session=only').then(r=>r.json());
-  for (const name of ['mo-canvas-workflow','mo-canvas-review']) {
-    const skill=f.skills.get(name);
-    assert.ok(skill.description && skill.whenToUse);
-    assert.match(skill.content,/mo_canvas_models/);
-  }
-  const hint = f.sections.get('mo-infcanvas:assistant').text;
-  assert.equal(hint(context()),'');
-  await api('POST','active=1');
-  assert.match(hint(context()),/mo_canvas_build/);
-  assert.equal(hint(context('another')),'');
-  await api('POST','active=0');
-  assert.equal(hint(context()),'');
+  const board = () => fetch(f.origin+'/api/mo-infcanvas/board?workflow='+project.id).then(r=>r.json());
+  assert.ok(!f.sections.has('mo-infcanvas:assistant'));
+  assert.ok(!f.tools.has('mo_canvas_build'));
+  assert.ok(!f.skills.has('mo-canvas-workflow'));
+  assert.match(assistant.system,/mo_canvas_build/);
+  assert.match(assistant.system,/mo_canvas_models/);
   const catalog = await call('models',{model:'clip-image'});
   assert.deepEqual(JSON.parse(JSON.stringify(catalog)),catalog);
   assert.equal(catalog.models.length,1);
@@ -59,7 +53,7 @@ test('assistant tools and skills are session-bound, return lossless JSON and nev
   assert.ok((await draft()).frame);
   assert.equal((await call('inspect')).total,0);
   assert.equal(f.messages.length,0);
-  await assert.rejects(()=>f.tools.get('mo_canvas_inspect').execute({session:'only'},{}),{code:'noSession'});
+  await assert.rejects(()=>assistant.tools.get('mo_canvas_inspect').execute({session:'only'},{}),{code:'projectMissing'});
   const initial = await board();
   assert.equal((await call('build',recipe)).ok,true);
   const first = await draft();
@@ -144,11 +138,11 @@ test('fixed sizes, preset locks and cycles are checked at the graph and workflow
 async function assistantFixture(t) {
   const f=await fixture({acknowledged:true});
   t.after(f.close);
-  const id='scope-test';
-  const context={agent:{session:{id}},signal:new AbortController().signal};
-  const tool=(name,args={})=>f.tools.get('mo_canvas_'+name).execute(args,context);
+  const {dir,id}=await f.project('scope-test');
+  const context={dir,signal:new AbortController().signal};
+  const tool=(name,args={})=>f.backend.assistant.tools.get('mo_canvas_'+name).execute(args,context);
   const api=async (route,method='GET',extra='',value)=>{
-    const res=await fetch(f.origin+'/api/mo-infcanvas/'+route+'?session='+id+extra,{
+    const res=await fetch(f.origin+'/api/mo-infcanvas/'+route+'?workflow='+id+extra,{
       method,headers:{'x-mo-infcanvas':'1','content-type':'application/json'},body:JSON.stringify(value)
     });
     const data=await res.json();
@@ -158,7 +152,7 @@ async function assistantFixture(t) {
   const save=board=>api('board','PUT','',{revision:0,board});
   const draft=async()=>(await api('assistant')).draft;
   const catalog=await f.services.get('moAnythingMedia').catalog();
-  return {f,tool,api,save,draft,catalog};
+  return {f,tool,api,save,draft,catalog,context};
 }
 
 test('focused discovery, validation-only checks and errors keep the pending draft intact',async t=>{
@@ -202,7 +196,7 @@ test('focused discovery, validation-only checks and errors keep the pending draf
 });
 
 test('context binds local variables, global reads and Start inputs to the inspected subworkflow across tab changes',async t=>{
-  const {tool,save,api,draft,catalog}=await assistantFixture(t);
+  const {tool,save,context,draft,catalog}=await assistantFixture(t);
   const e=new Editor('test',{});
   e.ready=true;
   e.set({catalog,gate:''});
@@ -213,7 +207,7 @@ test('context binds local variables, global reads and Start inputs to the inspec
   const start=flow.nodes.find(n=>n.role==='start');
   const local=e.declare('text','Local',null,null,false,{value:'initial'}).variable;
   await save(e.project);
-  await api('assistant','POST','&active=1&scope='+flow.id+'&selected='+start.id+',bogus');
+  Object.assign(context,{scope:flow.id,selected:[start.id,'bogus']});
   const info=await tool('inspect');
   assert.deepEqual(info.selected,[start.id]);
   assert.equal(info.scopeId,flow.id);

@@ -11,7 +11,7 @@ export async function checkTypes({page,f,css,shot,point,drag,waitSave}) {
       shade:{type:'enum',choices:['A','B','C'],labelZh:'阴影方案'}
     }};
   const catalog={models:[model,{...model,model:'Studio B',name:'Studio B'}],presets:{},active:{}};
-  const path='**/api/mo-infcanvas/catalog?session=typed-*';
+  const path='**/api/mo-infcanvas/catalog?workflow=*';
   await page.route(path,route=>route.fulfill({json:catalog}));
   const stage=css('.mi-stage');
   const card=role=>css('.mi-node[data-role="'+role+'"]');
@@ -28,7 +28,7 @@ export async function checkTypes({page,f,css,shot,point,drag,waitSave}) {
       Object.assign(n.params||n,values);
       return n;
     });
-    const resp=await page.request.put(f.origin+'/api/mo-infcanvas/board?session='+id,{
+    const resp=await page.request.put(f.origin+'/api/mo-infcanvas/board?workflow='+(await f.project(id)).id,{
       data:{board:{...emptyBoard(),nodes},revision:0},headers:{'x-mo-infcanvas':'1'}
     });
     assert.ok(resp.ok(),await resp.text());

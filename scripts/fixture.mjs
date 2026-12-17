@@ -4,13 +4,13 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { apply } from '../lib/index.js';
+import { registerCanvas } from '../lib/index.js';
 import { TERMS_VERSION } from '../lib/terms.js';
 
 export const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=', 'base64');
 export const video = Buffer.from([0,0,0,12,102,116,121,112,109,112,52,50]);
-export const imageModel = 'gpt-image-1';
-export const blockedModel = 'gpt-image-2';
+export const imageModel = 'gpt-image-2.6-flare';
+export const blockedModel = 'gpt-image-2.5-sunburst';
 export const assetModel = 'clip-image';
 
 export async function fixture({ serve, image = png, media = video, samples = {}, acknowledged = false } = {}) {
@@ -40,6 +40,14 @@ export async function fixture({ serve, image = png, media = video, samples = {},
     if (req.url.startsWith('/fake/images/')) {
       return res.writeHead(200, { 'Content-Type': 'application/json' })
         .end(JSON.stringify({ data: [{ b64_json: (samples.image || image).toString('base64') }] }));
+    }
+    const json = data => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(data));
+    if (req.url === '/fake/services/audio/tts/SpeechSynthesizer') {
+      return json({ output: { audio: { url: baseUrl + '/audio/speech' } } });
+    }
+    if (req.url === '/fake/v2/video_generation') return json({ task_id: 'one' });
+    if (req.url === '/fake/v2/query/video_generation/one') {
+      return json({ task: { status: 'succeeded', content: { url: baseUrl + '/movie' } } });
     }
     if (req.url === '/fake/audio/speech') return res.writeHead(200, { 'Content-Type': samples.audio ? 'audio/wav' : 'audio/mpeg' })
       .end(samples.audio || Buffer.from('ID3test'));
@@ -121,6 +129,7 @@ export async function fixture({ serve, image = png, media = video, samples = {},
     else process.env.DSH_HOME = previous;
     await rm(home, { recursive: true, force: true, maxRetries: 4 });
   };
+  let backend;
   try {
     await write('mo-image', images);
     await write('mo-anything', av);
@@ -133,8 +142,13 @@ export async function fixture({ serve, image = png, media = video, samples = {},
         version:TERMS_VERSION,language:'zh',acceptedAt:new Date().toISOString()
       }));
     }
-    apply(ctx);
+    backend=registerCanvas(ctx);
   } catch (error) { await close(); throw error; }
   const config = async () => Promise.all(['mo-image', 'mo-anything'].map(folder => readFile(path.join(home, folder, 'config.json'), 'utf8')));
-  return { origin, close, calls, services, tools, skills, sections, home, routes, config, messages, images, av, write };
+  const projects=new Map();
+  const project=title=>{
+    if(!projects.has(title)) projects.set(title,backend.projects.change({action:'create',title,path:home}));
+    return projects.get(title);
+  };
+  return { origin, close, calls, services, tools, skills, sections, home, routes, config, messages, images, av, write, project, backend };
 }

@@ -9,7 +9,7 @@ export async function checkFlows({page,f,css,btn,shot,point,drag,waitSave}) {
     inputs:{text:{max:1},image:{max:1,local:true}},canGenerate:true,
     options:{light:{type:'enum',choices:['A','B','C'],labelZh:'光照方案'},steps:{type:'int',min:0,max:100,labelZh:'采样步数'}}};
   const catalog={models:[model],presets:{},active:{}};
-  const path='**/api/mo-infcanvas/catalog?session=flow-*';
+  const path='**/api/mo-infcanvas/catalog?workflow=*';
   await page.route(path,route=>route.fulfill({json:catalog}));
   const card=role=>css('.mi-node[data-role="'+role+'"]');
   const stage=css('.mi-stage'), panel=css('.mi-library'),tabs=css('.mi-tabs');
@@ -23,9 +23,9 @@ export async function checkFlows({page,f,css,btn,shot,point,drag,waitSave}) {
   };
   const edge=(from,to,port)=>({from:from.id,to:to.id,id:uid(),kind:from.kind,port});
   const consumer=(x,y)=>({...node('generate','image',x,y,''),expanded:true,prompt:'江边小镇，清晨的雾气正沿河岸散去'});
-  const api=id=>f.origin+'/api/mo-infcanvas/board?session='+id;
+  const api=async id=>f.origin+'/api/mo-infcanvas/board?workflow='+(await f.project(id)).id;
   const scene=async(id,nodes,edges=[])=>{
-    const response=await page.request.put(api(id),{data:{board:{...emptyBoard(),nodes,edges},revision:0},headers:{'x-mo-infcanvas':'1'}});
+    const response=await page.request.put(await api(id),{data:{board:{...emptyBoard(),nodes,edges},revision:0},headers:{'x-mo-infcanvas':'1'}});
     assert.ok(response.ok(),await response.text());
     await page.evaluate(id=>window.renderView('zh',id),id);
     await css('.mi-node[data-id="'+nodes[0].id+'"]').waitFor();
@@ -287,11 +287,9 @@ export async function checkFlows({page,f,css,btn,shot,point,drag,waitSave}) {
   assert.equal(await call.last().locator('.is-output output').first().innerText(),'A');
   assert.equal(await call.first().locator('.is-output output').first().innerText(),'B');
   await waitSave();
-  const saved=await (await page.request.get(api('flow-fold'))).json();
+  const saved=await (await page.request.get(await api('flow-fold'))).json();
   assert.equal(readBoard(saved.board).flows.length,1);
   await page.reload();
-  await css('.mi-welcome').waitFor();
-  await page.evaluate(()=>window.renderView('zh','flow-fold'));
   await call.first().waitFor();
   assert.equal(await call.count(),2);
   assert.equal(await choice.inputValue(),'B');
@@ -312,7 +310,7 @@ export async function checkFlows({page,f,css,btn,shot,point,drag,waitSave}) {
   const template=saved.board.flows[0];
   const flows=many(12,i=>({...template,title:'处理镜头 '+(i+1),id:uid(),variables:vars('当前镜头')}));
   const stress={...emptyBoard(),variables:vars('镜头序号'),flows};
-  const response=await page.request.put(api('flow-many'),{data:{board:stress,revision:0},headers:{'x-mo-infcanvas':'1'}});
+  const response=await page.request.put(await api('flow-many'),{data:{board:stress,revision:0},headers:{'x-mo-infcanvas':'1'}});
   assert.ok(response.ok(),await response.text());
   await page.evaluate(()=>window.renderView('zh','flow-many'));
   await panel.locator('[data-kind=flow]>button').first().click();

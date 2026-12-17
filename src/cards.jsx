@@ -1,4 +1,6 @@
 import React from 'react';
+import { VersionSelector } from './version-selector.jsx';
+import { CapButton } from './model-features.jsx';
 import { flowNode, portFor } from '../lib/flows.js';
 import { EXEC, execInput, execOutput, execIssue } from '../lib/control.js';
 import { FlowCard, Reader } from './flow-cards.jsx';
@@ -289,6 +291,7 @@ function Generator({ ui, node, layout }) {
         <strong>{model?.name || node.model || t('modelMissing')}</strong>
         <Icon name="down" size={14}/>
       </button>
+      <CapButton ui={ui} node={node} model={model}/>
       <Button className="mi-params" icon="options" label={t('settings')} disabled={blocked || !model} onClick={() => ui.dialog('settings', node.id)}/>
     </div>
     <div className={'mi-prompt' + (locked || linked ? ' mi-fixed' : '')} data-input="text">
@@ -325,6 +328,9 @@ function Generator({ ui, node, layout }) {
     {layout.prompts.map(field=><Field key={field.port} field={field} ui={ui} node={node}/>)}
     {layout.visible.map(field => <Field key={field.port} field={field} ui={ui} node={node}/>)}
     {asset && <Preview ui={ui} node={node} asset={asset}/>}
+    {!issue && layout.ignored.length>0 && <div className="mi-issue mi-ignored" role="status">
+      <Icon name="warning" size={14}/><span title={layout.ignored.join(', ')}>{t('ignoredFields')} · {layout.ignored.join(', ')}</span>
+    </div>}
     {issue && <div className="mi-issue" role="status">
       <Icon name="warning" size={14}/><span>{t(issue)}{state.error?.id === node.id && state.error.http ? ' · HTTP ' + state.error.http : ''}</span>
     </div>}
@@ -334,10 +340,8 @@ function Generator({ ui, node, layout }) {
         disabled={blocked} onClick={() => editor.patch(node.id, { expanded: !node.expanded })}>
         <span>{t(node.expanded ? 'collapse' : 'expandFields')}</span>{layout.fields.length}
       </Button>}
-      {asset && <Button icon="history" size={14} label={t('history')} onClick={() => ui.dialog('history', node.id)}>
-        {node.results.length}
-      </Button>}
-      <span className="mi-meta">{node.dirty && asset ? t('dirty') : node.size || [node.aspect,node.tier].filter(Boolean).join(' · ') || (node.imageMode && t(node.imageMode)) || ''}</span>
+      <VersionSelector ui={ui} node={node}/>
+      <span className="mi-meta" title={graph.stale.has(node.id)?t('staleOutput'):undefined}>{graph.stale.has(node.id) && asset ? t('staleBadge') : node.dirty && asset ? t('dirty') : node.size || [node.aspect,node.tier].filter(Boolean).join(' · ') || (node.imageMode && t(node.imageMode)) || ''}</span>
       <Button icon={running ? 'stop' : waiting ? 'clock' : 'play'} size={13} label={t(running ? 'stop' : waiting ? 'waitingInput' : 'run')}
         className={'mi-generate' + (running ? ' is-running' : waiting ? ' is-waiting' : '')}
         disabled={!running && (blocked || graph.issues.has(node.id))}

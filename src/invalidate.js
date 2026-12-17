@@ -1,6 +1,6 @@
 import { descendants, output } from '../lib/graph.js';
 import { activeInput, executes, specFor } from '../lib/tools.js';
-import { portOf, toolValue } from '../lib/fields.js';
+import { portOf, primeValues, toolValue } from '../lib/fields.js';
 import { expandGraph, isCall, needsPlan, replaceSheet, scopeKey, sheet } from '../lib/flows.js';
 
 // A conversion belongs to its link. Remove it only if it loses the input
@@ -37,6 +37,8 @@ function affected(board,ids,plan) {
     links.get(e.from).push(e);
     index.incoming.get(e.to).push(e);
   }
+  if(board.edges.length && board.nodes.some(n=>specFor(n)?.conditional))
+    primeValues({...index,outgoing:links},plan?.topology);
   // Writes and reads are ordered by the execution chain, not data wires.
   // Still invalidate consumers of a changed declaration or assignment.
   if(plan) {

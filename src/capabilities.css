@@ -1,0 +1,66 @@
+.mi-root .mi-model { min-width:0 }
+.mi-root .mi-cap-button {
+  font-size:11px; padding:0 7px; color:var(--primary); background:var(--press);
+  max-width:36%; border:1px solid var(--edge); height:32px; white-space:nowrap; overflow:hidden;
+}
+.mi-root .mi-cap-button.is-active { border-color:var(--primary) }
+.mi-root .mi-model-list .mi-menu-row em.mi-cap-preview { color:var(--primary); margin-top:2px }
+.mi-root .mi-cap-tags, .mi-root .mi-cap-actions {
+  display:flex; align-items:center; gap:6px; flex-wrap:wrap; min-width:0;
+}
+.mi-root .mi-cap-tags span {
+  font-size:12px; padding:4px 8px; border-radius:6px;
+  color:var(--type); background:color-mix(in srgb,var(--type) 9%,transparent);
+}
+.mi-root .mi-cap-actions .mi-btn, .mi-root .mi-cap-input .mi-btn {
+  border:1px solid var(--edge); padding:6px 10px; height:auto; min-height:30px; white-space:normal;
+}
+.mi-root .mi-cap-actions .mi-btn.is-active { border-color:var(--primary) }
+.mi-root .mi-cap-input { display:flex; gap:8px; align-items:center; margin-top:8px; font-size:13px }
+.mi-root .mi-cap-input > .mi-icon { color:var(--type) }
+.mi-root .mi-cap-input > span { flex:1; min-width:0 }
+.mi-root .mi-cap-input > small { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums }
+.mi-root dialog:is(.mi-dialog-inpaint,.mi-dialog-outpaint) { width:min(710px,94vw) }
+.mi-root .mi-paint-stage {
+  border:1px solid var(--edge); overflow:hidden; border-radius:9px; background:var(--inside);
+  min-height:100px; margin-block:12px; align-content:center;
+}
+.mi-root .mi-paint-stage > div {
+  position:relative; margin:auto; background:repeating-conic-gradient(#8893a630 0 25%,#8893a60a 0 50%) 0 0 / 20px 20px;
+}
+.mi-root .mi-dialog-outpaint .mi-paint-stage > div { background-color:color-mix(in srgb,var(--accent) 16%,transparent) }
+.mi-root .mi-paint-stage img, .mi-root .mi-paint-stage canvas { display:block; position:absolute; inset:0; width:100%; height:100% }
+.mi-root .mi-paint-stage img { user-select:none; pointer-events:none }
+.mi-root .mi-paint-stage canvas { opacity:.6; touch-action:none; cursor:crosshair }
+.mi-root .mi-paint-notice { margin:8px 0 0; line-height:1.4 }
+.mi-root .mi-brushes small { font-size:12px; min-width:50px; font-variant-numeric:tabular-nums }
+.mi-root .mi-brushes input[type=range] { flex:1; width:100px; min-width:80px; accent-color:var(--accent); padding:0 }
+.mi-root .mi-pad-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(100px,1fr)); gap:10px }
+.mi-root .mi-pad-grid label { font-size:12px; display:grid; gap:5px; color:var(--muted) }
+.mi-root dialog.mi-dialog-capLayout { width:min(820px,95vw) }
+.mi-root .mi-compose-head { display:flex; align-items:center; gap:8px; justify-content:space-between; flex-wrap:wrap }
+.mi-root .mi-compose-head label { display:flex; align-items:center; gap:8px; white-space:nowrap; font-size:13px }
+.mi-root .mi-compose-head select { width:auto; min-width:0; max-width:100%; padding:5px 7px }
+.mi-root .mi-compose-body {
+  display:grid; gap:14px; grid-template-columns:minmax(0,3fr) minmax(208px,2fr); margin:12px 0;
+}
+.mi-root .mi-compose-preview { background:var(--inside); border-radius:8px; padding:12px; display:grid; place-items:center; min-height:152px; min-width:0 }
+.mi-root .mi-compose-page {
+  position:relative; box-shadow:0 0 0 1px var(--edge); cursor:crosshair; user-select:none; touch-action:none;
+  background:linear-gradient(to right, var(--edge) 1px,transparent 1px) 50% 50%/25% 100%,
+    linear-gradient(to bottom, var(--edge) 1px,transparent 1px) 50% 50%/100% 25%,var(--card);
+}
+.mi-root .mi-compose-page button {
+  position:absolute; padding:0; margin:0; display:block; min-width:0; min-height:0; cursor:move;
+  background:color-mix(in srgb,var(--primary) 12%,transparent); border:1px solid var(--primary);
+  color:var(--ink); border-radius:3px; text-align:left; font-size:12px; overflow:visible;
+}
+.mi-root .mi-compose-page button span { display:block; padding:2px 4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-height:100% }
+.mi-root .mi-compose-page button.is-active { background:color-mix(in srgb,var(--primary) 26%,transparent); outline:1px solid var(--primary); z-index:1 }
+.mi-root .mi-compose-page button i { display:block; position:absolute; right:-4px; bottom:-4px; width:9px; height:9px; background:var(--primary); border-radius:2px; cursor:nwse-resize }
+.mi-root .mi-compose-fields { display:grid; align-content:start; gap:10px; color:var(--muted); font-size:12px; min-width:0 }
+.mi-root .mi-compose-fields label { display:grid; gap:5px }
+.mi-root .mi-compose-fields textarea { resize:vertical }
+@media (max-width:630px) {
+  .mi-root .mi-compose-body { grid-template-columns:100% }
+}
